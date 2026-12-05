@@ -85,15 +85,26 @@ checked against it (same bed pressure drop and fan operating points).
   - The working point is needed because, with a weak fan, a tiny filter also
     "meets" a contact time: it throttles the fan to a trickle.
 - **Sized for a room:** when you enter a room (in either mode) that needs
-  less air than the fan moves at full speed, the filter is sized for the
-  room's airflow instead, and the tool tells you how fast to run the fan
-  (with PWM or a speed controller). By the fan laws, at a share k of full
-  speed a fan moves k × its airflow at k² × its pressure. The filter is tall
-  enough for the contact time at that airflow, and for the fan to reach it at
-  no more than 70 % speed. The rest is reserve, for the straight-line model's
-  optimism and for dust in the carbon. This is how small filters for
-  enclosures and cabinets come out. In room mode, fans that would have to run
-  slower than 30 % come last.
+  less air than the fan moves, you choose how the fan runs:
+  - **Full speed, thin bed** (the default, no controller needed). Per hour,
+    the air spends *air changes × contact time per pass* in the carbon. That
+    is the carbon volume ÷ the room volume, whatever the airflow. So the
+    filter holds the carbon for your contact time at your air changes, and
+    the fan runs flat out through it: many short passes instead of a few
+    long ones. Short passes use the carbon well, and the amount of carbon
+    sets how long it lasts. The bed is thin (5 granules, at least 10 mm) so
+    the fan is not throttled, and tall enough for the fan's working point.
+    Finer carbon does not help here: the resistance grows with bed depth ÷
+    granule size². The page shows the contact time per hour.
+  - **Slowed** (PWM or a speed controller). The filter is sized for the
+    room's airflow and the tool tells you the fan speed. By the fan laws, at
+    a share k of full speed a fan moves k × its airflow at k² × its pressure.
+    The filter is tall enough for the contact time at that airflow, and for
+    the fan to reach it at no more than 70 % speed. The rest is reserve, for
+    the straight-line model's optimism and for dust in the carbon. In room
+    mode, fans that would have to run slower than 30 % come last.
+  - Either way, the room design is used only when it needs less carbon than
+    the full-speed design for the fan.
 - **Bed depth:** 7.5 × the granule size by default, at least 25 mm.
 - **Inner diameter:** 0.75 × the fan size by default.
 - **Fitting the printer:** if the filter is too tall, it first gets wider

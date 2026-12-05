@@ -167,6 +167,8 @@ td:first-child { font-family: var(--font-body); font-size: 13px }
       <h2>Room <span id="roomOpt" style="text-transform:none;letter-spacing:0;font-weight:400">(optional)</span></h2>
       <div class="row unit2"><label for="roomVolume">Volume<small>Room, cabinet or enclosure.</small></label><input id="roomVolume" type="text" inputmode="decimal" data-step="0.1" placeholder="—"><select id="vUnit" aria-label="Volume unit"></select></div>
       <div class="row unit2"><label for="airChanges">Air changes<small>How often all the air passes the filter.</small></label><input id="airChanges" type="text" inputmode="decimal" data-step="1"><select id="acUnit" aria-label="Air change rate unit"><option value="1">per hour</option><option value="60">per minute</option></select></div>
+      <div class="row wide"><label for="fanControl">Fan speed<small>For a room that needs less air than the fan moves.</small></label><select id="fanControl"><option value="full">Full speed, thin bed</option><option value="slowed">Slowed (PWM or controller)</option></select></div>
+      <p class="tip" id="fanControlTip"></p>
     </fieldset>
 
     <fieldset>
@@ -1645,7 +1647,8 @@ const K_DUCT_FITTINGS = 1.5;  // one bend + exit
 
 // ---- design targets and fixed geometry ---------------------------------------------
 const TARGETS = {
-  ebctMin: 0.1,               // s, below this capture drops off quickly
+  ebctMin: 0.1,
+  ebctMinPass: 0.03,          // per pass, recirculating at full speed through a thin bed               // s, below this capture drops off quickly
   vInnerMax: 0.5,             // m/s, at the inner face of the bed
   fanLoadMin: 0.3,            // operating flow / free-air flow; lower = fan near stall
   speedMin: 0.3,              // slowest fan speed (share of full) to plan for; many PC fans stop at 20–30 %
@@ -1663,6 +1666,7 @@ const DEFAULTS = {
   roomVolume: 0,              // m³ (0 = not given)
   airChanges: 5,              // per hour
   carbonType: "granular",
+  fanControl: "full",         // with a room: "full" speed through a thin bed, or "slowed" (PWM / controller)
   granule: 4,                 // mm, smallest typical granule / pellet diameter
   bulkDensity: 480,           // kg/m³
   ebct: 0.2,                  // s, target empty-bed contact time
@@ -1936,10 +1940,13 @@ function design(p) {
   const need = p.roomVolume > 0 ? p.roomVolume * p.airChanges : 0;
   // A room that needs less air than the fan moves through its own filter
   // gets a filter sized for the room, and the fan runs slower.
-  const room = need > 0 && need < 0.97 * full.q ? designForFlow(p, need) : null;
-  const d = room && room.hZone < full.hZone ? room : full;
+  let room = null;
+  if (need > 0 && need < 0.97 * full.q)
+    room = p.fanControl === "slowed" ? designForFlow(p, need) : designFullSpeed(p, need);
+  const d = room && room.carbonMass < full.carbonMass ? room : full;
   d.qRequired = need;
   d.airChanges = p.roomVolume > 0 ? d.q / p.roomVolume : 0;
+  d.contactPerHour = d.airChanges * d.ebct;                          // s per hour
   d.notes = advice(p, d);
   return d;
 }
@@ -1980,6 +1987,34 @@ function designForFlow(p, q) {
   d.fullSpeed = { q: qFull, ebct: (bed(p, depth, inner, h).volume * 3600) / qFull };
   return d;
 }
+
+// Recirculating room, fan at full speed, no speed control. Per hour, the air
+// spends  air changes × contact time per pass  in the carbon, which is
+// carbon volume ÷ room volume, whatever the flow. So the carbon is sized for
+// the target contact time at the room's airflow (the same carbon as the
+// slowed design), and the fan runs flat out through it: more passes, each
+// shorter. To keep the full-speed flow up, the bed is thin (thinDepth), and
+// tall enough for the fan's design working point. Null if that does not fit.
+function designFullSpeed(p, q) {
+  const autoI = !(p.innerDiameter > 0), autoD = !(p.bedDepth > 0);
+  const inner = autoI ? autoInner(p) : p.innerDiameter;
+  const depth = autoD ? thinDepth(p) : p.bedDepth;
+  const hCarbon = zoneFor((h) => (bed(p, depth, inner, h).volume * 3600) / q >= p.ebct);
+  const hLoad = zoneFor((h) => operatingPoint(p, depth, inner, h) >= p.fanLoad * p.qMax);
+  const cap = zoneMax(p, depth), h = Math.max(hCarbon, hLoad);
+  if (h > cap) return null;
+  const d = evaluate(p, depth, inner, h);
+  d.zoneEbct = hCarbon; d.zoneLoad = hLoad; d.capped = false;
+  d.autoDepth = autoD; d.autoInner = autoI;
+  d.grown = { inner: 0, depth: 0 };
+  d.sizedForRoom = true; d.fullSpeedRoom = true;
+  d.fanSpeed = 1;
+  d.fanCurve = { qMax: p.qMax, pMax: p.pMax };
+  return d;
+}
+// Thin bed for full-speed recirculation: 5 granules, at least 10 mm. (Finer
+// carbon does not help the flow here: resistance grows with depth ÷ size².)
+const thinDepth = (p) => Math.max(10, Math.ceil((5 * p.granule) / FIXED.depthStep) * FIXED.depthStep);
 
 // Filter sized for the fan at full speed.
 function designForFan(p) {
@@ -2032,12 +2067,16 @@ function advice(p, d) {
   if (d.grown.inner) n.push(["warn", `The inner diameter was widened (${d.grown.inner} → ${d.inner} mm) so the walls stay within ${lim}.`]);
   if (d.grown.depth) n.push(["warn", `The bed was made deeper (${d.grown.depth} → ${d.depth} mm) so the walls stay within ${lim}.`]);
   if (d.capped) n.push(["warn", `Height limited by ${lim}: the filter would need ${Math.round(wallHeight(p, d.depth, Math.max(d.zoneEbct, d.zoneLoad)))}+ mm tall walls for the targets, so it gives ${d.ebct.toFixed(2)} s contact time at ${Math.round(100 * d.fanLoad)} % fan flow instead.`]);
-  if (d.ebct < TARGETS.ebctMin) n.push(["warn", `Contact time ${d.ebct.toFixed(2)} s is short: below about ${TARGETS.ebctMin} s much of the vapour passes the carbon.`]);
+  if (d.fullSpeedRoom ? d.ebct < TARGETS.ebctMinPass : d.ebct < TARGETS.ebctMin) n.push(["warn", d.fullSpeedRoom
+    ? `Each pass is only ${d.ebct.toFixed(3)} s in the carbon; below about ${TARGETS.ebctMinPass} s air may slip through a bed this thin. A smaller fan, or the slowed option, suits this room better.`
+    : `Contact time ${d.ebct.toFixed(2)} s is short: below about ${TARGETS.ebctMin} s much of the vapour passes the carbon.`]);
   if (d.vInner > TARGETS.vInnerMax) n.push(["warn", `Air passes the inner face of the bed at ${d.vInner.toFixed(2)} m/s, faster than the ${TARGETS.vInnerMax} m/s aimed for. A taller or wider filter slows it.`]);
   if (!d.sizedForRoom && d.fanLoad < TARGETS.fanLoadMin) n.push(["warn", `The fan runs at ${Math.round(100 * d.fanLoad)} % of its free-air flow, close to stall where real fans move less than the line model predicts. A static-pressure fan suits this filter better.`]);
   if (d.gap >= p.granule * 0.75) n.push(["bad", `${isMesh(p) ? "Mesh" : "Grid"} openings of ${d.gap.toFixed(1)} mm are too wide for ${p.granule} mm carbon. Keep them at most half the smallest granule.`]);
   if (isMesh(p) && meshOpen(p) < 0.3) n.push(["warn", `This mesh is only ${Math.round(100 * meshOpen(p))} % open; fine meshes also clog with carbon dust.`]);
-  if (d.sizedForRoom) {
+  if (d.fullSpeedRoom) {
+    n.push(["info", `Sized for the room with the fan at full speed: a thin bed (${d.depth} mm) lets it move ${Math.round(d.q)} m³/h, ${d.airChanges.toFixed(0)} air changes per hour at ${d.ebct.toFixed(2)} s each. Per hour that is ${d.contactPerHour.toFixed(1)} s in the carbon, the same as ${p.airChanges} changes at ${(d.contactPerHour / p.airChanges).toFixed(2)} s. Short passes use the carbon well; the carbon amount sets how long it lasts.`]);
+  } else if (d.sizedForRoom) {
     n.push(["info", `Sized for the room (${Math.round(d.q * 10) / 10} m³/h): run the fan at about ${Math.round(100 * d.fanSpeed)} % speed, with PWM or a fan speed controller. At full speed it would push ${Math.round(d.fullSpeed.q)} m³/h through this filter, at only ${d.fullSpeed.ebct.toFixed(2)} s contact time.`]);
     if (d.fanSpeed < TARGETS.speedMin) n.push(["warn", `${Math.round(100 * d.fanSpeed)} % speed is slower than many PC fans run reliably (they often stop at 20–30 %). A smaller fan suits this room better, or let it run faster for more air changes.`]);
   }
@@ -2045,7 +2084,7 @@ function advice(p, d) {
   return n;
 }
 
-return {FLOW_UNITS, PRESSURE_UNITS, VOLUME_UNITS, CARBON_TYPES, FAN_SIZES, FAN_PRESETS, presetFan, TARGETS, DEFAULTS, FIXED, gridDepth, gridGap, autoDepth, isMesh, meshThickness, meshOpen, slotWidth, walls, autoInner, carbonProps, losses, fanPressure, operatingPoint, topBand, fanHolder, evaluate, design, slowedFan, roomOptions};
+return {FLOW_UNITS, PRESSURE_UNITS, VOLUME_UNITS, CARBON_TYPES, FAN_SIZES, FAN_PRESETS, presetFan, TARGETS, DEFAULTS, FIXED, gridDepth, gridGap, autoDepth, isMesh, meshThickness, meshOpen, slotWidth, walls, autoInner, carbonProps, losses, fanPressure, operatingPoint, topBand, fanHolder, evaluate, design, slowedFan, thinDepth, roomOptions};
 })();
 </script>
 <script>window.__loaded.filtercalc = typeof window.FilterCalc === "object";</script>
@@ -2276,7 +2315,7 @@ return {PART_LABELS, partKeys, gridParams, placement, buildParts};
     return v;
   }
   function readForm() {
-    const p = { mode: mode(), fanPreset: $("fanPreset").value, carbonType: $("carbonType").value, wall: $("wall").value };
+    const p = { mode: mode(), fanPreset: $("fanPreset").value, carbonType: $("carbonType").value, wall: $("wall").value, fanControl: $("fanControl").value };
     p.fanShape = p.fanPreset === "round" ? "round" : "square";
     for (const k of NUM) p[k] = fromField(k);
     p.pointsPerWave = Math.round(p.pointsPerWave);
@@ -2286,7 +2325,7 @@ return {PART_LABELS, partKeys, gridParams, placement, buildParts};
   function fillForm(p) {
     document.querySelector(`input[name=mode][value=${p.mode === "room" ? "room" : "fan"}]`).checked = true;
     if (p.units) { $("qUnit").value = p.units.q; $("pUnit").value = p.units.p; $("vUnit").value = p.units.v; $("acUnit").value = p.units.ac; }
-    $("fanPreset").value = p.fanPreset; $("carbonType").value = p.carbonType; $("wall").value = p.wall || "lattice";
+    $("fanPreset").value = p.fanPreset; $("carbonType").value = p.carbonType; $("wall").value = p.wall || "lattice"; $("fanControl").value = p.fanControl || "full";
     for (const k of NUM) $(k).value = toField(k, p[k]);
     modeUI();
   }
@@ -2334,6 +2373,9 @@ return {PART_LABELS, partKeys, gridParams, placement, buildParts};
     $("walltip").textContent = mesh
       ? "Cut two pieces of mesh, roll them into tubes and glue them into printed slots: a base, an outer and an inner lid ring, and a fan holder on top. Only the short parts are printed, so the filter can be taller than your printer."
       : "Both walls are printed as wave-lattice grids that hold the carbon back. Their height is limited by your printer.";
+    $("fanControlTip").textContent = $("fanControl").value === "full"
+      ? "Simplest: no controller. The fan runs flat out through a thin bed of carbon, so the air passes many times, each pass short. Per hour it spends as long in the carbon as at your air changes and contact time."
+      : "The filter is sized for the room's airflow, and the tool tells you how fast to run the fan. Least carbon, but it needs a PWM fan or a speed controller.";
     $("fanset").hidden = room;
     $("roomOpt").hidden = room;
     $("roomPanel").hidden = !room;
@@ -2346,6 +2388,7 @@ return {PART_LABELS, partKeys, gridParams, placement, buildParts};
   }
   document.querySelectorAll("input[name=mode]").forEach((r) => r.addEventListener("change", modeUI));
   $("wall").addEventListener("change", modeUI);
+  $("fanControl").addEventListener("change", modeUI);
 
   // arrow keys step a value
   document.querySelectorAll("input[data-step]").forEach((el) => el.addEventListener("keydown", (e) => {
@@ -2398,7 +2441,7 @@ return {PART_LABELS, partKeys, gridParams, placement, buildParts};
   function heroFigs(p, d) {
     const rows = [
       ["Airflow through filter", qTxt(d.q)],
-      ["Contact time", `${fmt(d.ebct, 2)} <span>s</span>`],
+      ["Contact time", `${fmt(d.ebct, 2)} <span>s${p.roomVolume > 0 ? ` · ${fmt(d.contactPerHour, 1)} s per hour` : ""}</span>`],
       ["Carbon", `${fmt(d.carbonMass, 2)} <span>kg ≈ ${fmt(d.fillVolume, 2)} L</span>`],
       d.fanSpeed < 0.995 ? ["Fan speed", `${Math.round(100 * d.fanSpeed)} <span>% of full</span>`] : ["Fan working point", `${Math.round(100 * d.fanLoad)} <span>% of free air</span>`],
     ];
@@ -2428,7 +2471,7 @@ return {PART_LABELS, partKeys, gridParams, placement, buildParts};
     ];
     rows.push(
       ["Carbon bed Ø", `${fmt(d.outerBedD, 0)} / ${fmt(d.inner, 0)}`, `depth ${fmt(d.depth, 0)}${d.autoDepth ? " (auto)" : ""}`],
-      ["Perforated height", `${fmt(d.hZone, 0)}`, d.sizedForRoom ? (d.zoneSpeed > d.zoneEbct ? "set by fan speed reserve" : "set by contact time") : (d.zoneLoad >= d.zoneEbct ? "set by fan working point" : "set by contact time")],
+      ["Perforated height", `${fmt(d.hZone, 0)}`, d.sizedForRoom && !d.fullSpeedRoom ? (d.zoneSpeed > d.zoneEbct ? "set by fan speed reserve" : "set by contact time") : (d.zoneLoad >= d.zoneEbct ? "set by fan working point" : "set by contact time")],
       ["Closed band at top", `${fmt(d.topBand, 0)}`, "carbon settling"],
       ["Inner tube inside Ø", `${fmt(d.innerID)}`, ""],
       ["Assembled height", `${fmt(d.assemblyHeight, 0)}`, "without fan"],
@@ -2726,6 +2769,8 @@ ${slow ? `<line x1="${x(0)}" y1="${y(p.pMax)}" x2="${x(p.qMax)}" y2="${y(0)}" st
     L.push(`  Pressure drop               ${f(d.loss.total)} Pa (bed ${f(d.loss.bed)}, ${d.mesh ? "mesh" : "grids"} ${f(d.loss.grids)}, fan inlet ${f(d.loss.inlet)}${d.loss.duct ? `, duct ${f(d.loss.duct)}` : ""})`);
     L.push(`  Contact time                ${f(d.ebct, 2)} s (target ${p.ebct} s)`);
     if (p.roomVolume > 0) L.push(`  Room ${f(p.roomVolume, 2)} m³: ${f(d.airChanges)} air changes per hour`);
+    if (p.roomVolume > 0) L.push(`  Contact per hour            ${f(d.contactPerHour, 1)} s (air changes × contact time per pass)`);
+    if (d.fullSpeedRoom) L.push(`  Fan                         full speed, through a thin ${d.depth} mm bed`);
     if (d.fanSpeed < 0.995) L.push(`  Fan speed                   about ${Math.round(100 * d.fanSpeed)} % of full (sized for the room; PWM or a speed controller)`);
     L.push("", "CARBON");
     L.push(`  ${C.CARBON_TYPES[p.carbonType].label}, ${p.granule} mm, bulk density ${p.bulkDensity} kg/m³`);

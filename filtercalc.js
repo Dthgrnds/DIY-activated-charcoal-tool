@@ -79,7 +79,8 @@ const K_DUCT_FITTINGS = 1.5;  // one bend + exit
 
 // ---- design targets and fixed geometry ---------------------------------------------
 export const TARGETS = {
-  ebctMin: 0.1,               // s, below this capture drops off quickly
+  ebctMin: 0.1,
+  ebctMinPass: 0.03,          // per pass, recirculating at full speed through a thin bed               // s, below this capture drops off quickly
   vInnerMax: 0.5,             // m/s, at the inner face of the bed
   fanLoadMin: 0.3,            // operating flow / free-air flow; lower = fan near stall
   speedMin: 0.3,              // slowest fan speed (share of full) to plan for; many PC fans stop at 20–30 %
@@ -97,6 +98,7 @@ export const DEFAULTS = {
   roomVolume: 0,              // m³ (0 = not given)
   airChanges: 5,              // per hour
   carbonType: "granular",
+  fanControl: "full",         // with a room: "full" speed through a thin bed, or "slowed" (PWM / controller)
   granule: 4,                 // mm, smallest typical granule / pellet diameter
   bulkDensity: 480,           // kg/m³
   ebct: 0.2,                  // s, target empty-bed contact time
@@ -370,10 +372,13 @@ export function design(p) {
   const need = p.roomVolume > 0 ? p.roomVolume * p.airChanges : 0;
   // A room that needs less air than the fan moves through its own filter
   // gets a filter sized for the room, and the fan runs slower.
-  const room = need > 0 && need < 0.97 * full.q ? designForFlow(p, need) : null;
-  const d = room && room.hZone < full.hZone ? room : full;
+  let room = null;
+  if (need > 0 && need < 0.97 * full.q)
+    room = p.fanControl === "slowed" ? designForFlow(p, need) : designFullSpeed(p, need);
+  const d = room && room.carbonMass < full.carbonMass ? room : full;
   d.qRequired = need;
   d.airChanges = p.roomVolume > 0 ? d.q / p.roomVolume : 0;
+  d.contactPerHour = d.airChanges * d.ebct;                          // s per hour
   d.notes = advice(p, d);
   return d;
 }
@@ -414,6 +419,34 @@ function designForFlow(p, q) {
   d.fullSpeed = { q: qFull, ebct: (bed(p, depth, inner, h).volume * 3600) / qFull };
   return d;
 }
+
+// Recirculating room, fan at full speed, no speed control. Per hour, the air
+// spends  air changes × contact time per pass  in the carbon, which is
+// carbon volume ÷ room volume, whatever the flow. So the carbon is sized for
+// the target contact time at the room's airflow (the same carbon as the
+// slowed design), and the fan runs flat out through it: more passes, each
+// shorter. To keep the full-speed flow up, the bed is thin (thinDepth), and
+// tall enough for the fan's design working point. Null if that does not fit.
+function designFullSpeed(p, q) {
+  const autoI = !(p.innerDiameter > 0), autoD = !(p.bedDepth > 0);
+  const inner = autoI ? autoInner(p) : p.innerDiameter;
+  const depth = autoD ? thinDepth(p) : p.bedDepth;
+  const hCarbon = zoneFor((h) => (bed(p, depth, inner, h).volume * 3600) / q >= p.ebct);
+  const hLoad = zoneFor((h) => operatingPoint(p, depth, inner, h) >= p.fanLoad * p.qMax);
+  const cap = zoneMax(p, depth), h = Math.max(hCarbon, hLoad);
+  if (h > cap) return null;
+  const d = evaluate(p, depth, inner, h);
+  d.zoneEbct = hCarbon; d.zoneLoad = hLoad; d.capped = false;
+  d.autoDepth = autoD; d.autoInner = autoI;
+  d.grown = { inner: 0, depth: 0 };
+  d.sizedForRoom = true; d.fullSpeedRoom = true;
+  d.fanSpeed = 1;
+  d.fanCurve = { qMax: p.qMax, pMax: p.pMax };
+  return d;
+}
+// Thin bed for full-speed recirculation: 5 granules, at least 10 mm. (Finer
+// carbon does not help the flow here: resistance grows with depth ÷ size².)
+export const thinDepth = (p) => Math.max(10, Math.ceil((5 * p.granule) / FIXED.depthStep) * FIXED.depthStep);
 
 // Filter sized for the fan at full speed.
 function designForFan(p) {
@@ -466,12 +499,16 @@ function advice(p, d) {
   if (d.grown.inner) n.push(["warn", `The inner diameter was widened (${d.grown.inner} → ${d.inner} mm) so the walls stay within ${lim}.`]);
   if (d.grown.depth) n.push(["warn", `The bed was made deeper (${d.grown.depth} → ${d.depth} mm) so the walls stay within ${lim}.`]);
   if (d.capped) n.push(["warn", `Height limited by ${lim}: the filter would need ${Math.round(wallHeight(p, d.depth, Math.max(d.zoneEbct, d.zoneLoad)))}+ mm tall walls for the targets, so it gives ${d.ebct.toFixed(2)} s contact time at ${Math.round(100 * d.fanLoad)} % fan flow instead.`]);
-  if (d.ebct < TARGETS.ebctMin) n.push(["warn", `Contact time ${d.ebct.toFixed(2)} s is short: below about ${TARGETS.ebctMin} s much of the vapour passes the carbon.`]);
+  if (d.fullSpeedRoom ? d.ebct < TARGETS.ebctMinPass : d.ebct < TARGETS.ebctMin) n.push(["warn", d.fullSpeedRoom
+    ? `Each pass is only ${d.ebct.toFixed(3)} s in the carbon; below about ${TARGETS.ebctMinPass} s air may slip through a bed this thin. A smaller fan, or the slowed option, suits this room better.`
+    : `Contact time ${d.ebct.toFixed(2)} s is short: below about ${TARGETS.ebctMin} s much of the vapour passes the carbon.`]);
   if (d.vInner > TARGETS.vInnerMax) n.push(["warn", `Air passes the inner face of the bed at ${d.vInner.toFixed(2)} m/s, faster than the ${TARGETS.vInnerMax} m/s aimed for. A taller or wider filter slows it.`]);
   if (!d.sizedForRoom && d.fanLoad < TARGETS.fanLoadMin) n.push(["warn", `The fan runs at ${Math.round(100 * d.fanLoad)} % of its free-air flow, close to stall where real fans move less than the line model predicts. A static-pressure fan suits this filter better.`]);
   if (d.gap >= p.granule * 0.75) n.push(["bad", `${isMesh(p) ? "Mesh" : "Grid"} openings of ${d.gap.toFixed(1)} mm are too wide for ${p.granule} mm carbon. Keep them at most half the smallest granule.`]);
   if (isMesh(p) && meshOpen(p) < 0.3) n.push(["warn", `This mesh is only ${Math.round(100 * meshOpen(p))} % open; fine meshes also clog with carbon dust.`]);
-  if (d.sizedForRoom) {
+  if (d.fullSpeedRoom) {
+    n.push(["info", `Sized for the room with the fan at full speed: a thin bed (${d.depth} mm) lets it move ${Math.round(d.q)} m³/h, ${d.airChanges.toFixed(0)} air changes per hour at ${d.ebct.toFixed(2)} s each. Per hour that is ${d.contactPerHour.toFixed(1)} s in the carbon, the same as ${p.airChanges} changes at ${(d.contactPerHour / p.airChanges).toFixed(2)} s. Short passes use the carbon well; the carbon amount sets how long it lasts.`]);
+  } else if (d.sizedForRoom) {
     n.push(["info", `Sized for the room (${Math.round(d.q * 10) / 10} m³/h): run the fan at about ${Math.round(100 * d.fanSpeed)} % speed, with PWM or a fan speed controller. At full speed it would push ${Math.round(d.fullSpeed.q)} m³/h through this filter, at only ${d.fullSpeed.ebct.toFixed(2)} s contact time.`]);
     if (d.fanSpeed < TARGETS.speedMin) n.push(["warn", `${Math.round(100 * d.fanSpeed)} % speed is slower than many PC fans run reliably (they often stop at 20–30 %). A smaller fan suits this room better, or let it run faster for more air changes.`]);
   }

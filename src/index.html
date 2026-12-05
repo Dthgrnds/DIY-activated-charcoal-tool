@@ -159,6 +159,8 @@ td:first-child { font-family: var(--font-body); font-size: 13px }
       <h2>Room <span id="roomOpt" style="text-transform:none;letter-spacing:0;font-weight:400">(optional)</span></h2>
       <div class="row unit2"><label for="roomVolume">Volume<small>Room, cabinet or enclosure.</small></label><input id="roomVolume" type="text" inputmode="decimal" data-step="0.1" placeholder="—"><select id="vUnit" aria-label="Volume unit"></select></div>
       <div class="row unit2"><label for="airChanges">Air changes<small>How often all the air passes the filter.</small></label><input id="airChanges" type="text" inputmode="decimal" data-step="1"><select id="acUnit" aria-label="Air change rate unit"><option value="1">per hour</option><option value="60">per minute</option></select></div>
+      <div class="row wide"><label for="fanControl">Fan speed<small>For a room that needs less air than the fan moves.</small></label><select id="fanControl"><option value="full">Full speed, thin bed</option><option value="slowed">Slowed (PWM or controller)</option></select></div>
+      <p class="tip" id="fanControlTip"></p>
     </fieldset>
 
     <fieldset>
@@ -344,7 +346,7 @@ window.__loaded = {};
     return v;
   }
   function readForm() {
-    const p = { mode: mode(), fanPreset: $("fanPreset").value, carbonType: $("carbonType").value, wall: $("wall").value };
+    const p = { mode: mode(), fanPreset: $("fanPreset").value, carbonType: $("carbonType").value, wall: $("wall").value, fanControl: $("fanControl").value };
     p.fanShape = p.fanPreset === "round" ? "round" : "square";
     for (const k of NUM) p[k] = fromField(k);
     p.pointsPerWave = Math.round(p.pointsPerWave);
@@ -354,7 +356,7 @@ window.__loaded = {};
   function fillForm(p) {
     document.querySelector(`input[name=mode][value=${p.mode === "room" ? "room" : "fan"}]`).checked = true;
     if (p.units) { $("qUnit").value = p.units.q; $("pUnit").value = p.units.p; $("vUnit").value = p.units.v; $("acUnit").value = p.units.ac; }
-    $("fanPreset").value = p.fanPreset; $("carbonType").value = p.carbonType; $("wall").value = p.wall || "lattice";
+    $("fanPreset").value = p.fanPreset; $("carbonType").value = p.carbonType; $("wall").value = p.wall || "lattice"; $("fanControl").value = p.fanControl || "full";
     for (const k of NUM) $(k).value = toField(k, p[k]);
     modeUI();
   }
@@ -402,6 +404,9 @@ window.__loaded = {};
     $("walltip").textContent = mesh
       ? "Cut two pieces of mesh, roll them into tubes and glue them into printed slots: a base, an outer and an inner lid ring, and a fan holder on top. Only the short parts are printed, so the filter can be taller than your printer."
       : "Both walls are printed as wave-lattice grids that hold the carbon back. Their height is limited by your printer.";
+    $("fanControlTip").textContent = $("fanControl").value === "full"
+      ? "Simplest: no controller. The fan runs flat out through a thin bed of carbon, so the air passes many times, each pass short. Per hour it spends as long in the carbon as at your air changes and contact time."
+      : "The filter is sized for the room's airflow, and the tool tells you how fast to run the fan. Least carbon, but it needs a PWM fan or a speed controller.";
     $("fanset").hidden = room;
     $("roomOpt").hidden = room;
     $("roomPanel").hidden = !room;
@@ -414,6 +419,7 @@ window.__loaded = {};
   }
   document.querySelectorAll("input[name=mode]").forEach((r) => r.addEventListener("change", modeUI));
   $("wall").addEventListener("change", modeUI);
+  $("fanControl").addEventListener("change", modeUI);
 
   // arrow keys step a value
   document.querySelectorAll("input[data-step]").forEach((el) => el.addEventListener("keydown", (e) => {
@@ -466,7 +472,7 @@ window.__loaded = {};
   function heroFigs(p, d) {
     const rows = [
       ["Airflow through filter", qTxt(d.q)],
-      ["Contact time", `${fmt(d.ebct, 2)} <span>s</span>`],
+      ["Contact time", `${fmt(d.ebct, 2)} <span>s${p.roomVolume > 0 ? ` · ${fmt(d.contactPerHour, 1)} s per hour` : ""}</span>`],
       ["Carbon", `${fmt(d.carbonMass, 2)} <span>kg ≈ ${fmt(d.fillVolume, 2)} L</span>`],
       d.fanSpeed < 0.995 ? ["Fan speed", `${Math.round(100 * d.fanSpeed)} <span>% of full</span>`] : ["Fan working point", `${Math.round(100 * d.fanLoad)} <span>% of free air</span>`],
     ];
@@ -496,7 +502,7 @@ window.__loaded = {};
     ];
     rows.push(
       ["Carbon bed Ø", `${fmt(d.outerBedD, 0)} / ${fmt(d.inner, 0)}`, `depth ${fmt(d.depth, 0)}${d.autoDepth ? " (auto)" : ""}`],
-      ["Perforated height", `${fmt(d.hZone, 0)}`, d.sizedForRoom ? (d.zoneSpeed > d.zoneEbct ? "set by fan speed reserve" : "set by contact time") : (d.zoneLoad >= d.zoneEbct ? "set by fan working point" : "set by contact time")],
+      ["Perforated height", `${fmt(d.hZone, 0)}`, d.sizedForRoom && !d.fullSpeedRoom ? (d.zoneSpeed > d.zoneEbct ? "set by fan speed reserve" : "set by contact time") : (d.zoneLoad >= d.zoneEbct ? "set by fan working point" : "set by contact time")],
       ["Closed band at top", `${fmt(d.topBand, 0)}`, "carbon settling"],
       ["Inner tube inside Ø", `${fmt(d.innerID)}`, ""],
       ["Assembled height", `${fmt(d.assemblyHeight, 0)}`, "without fan"],
@@ -794,6 +800,8 @@ ${slow ? `<line x1="${x(0)}" y1="${y(p.pMax)}" x2="${x(p.qMax)}" y2="${y(0)}" st
     L.push(`  Pressure drop               ${f(d.loss.total)} Pa (bed ${f(d.loss.bed)}, ${d.mesh ? "mesh" : "grids"} ${f(d.loss.grids)}, fan inlet ${f(d.loss.inlet)}${d.loss.duct ? `, duct ${f(d.loss.duct)}` : ""})`);
     L.push(`  Contact time                ${f(d.ebct, 2)} s (target ${p.ebct} s)`);
     if (p.roomVolume > 0) L.push(`  Room ${f(p.roomVolume, 2)} m³: ${f(d.airChanges)} air changes per hour`);
+    if (p.roomVolume > 0) L.push(`  Contact per hour            ${f(d.contactPerHour, 1)} s (air changes × contact time per pass)`);
+    if (d.fullSpeedRoom) L.push(`  Fan                         full speed, through a thin ${d.depth} mm bed`);
     if (d.fanSpeed < 0.995) L.push(`  Fan speed                   about ${Math.round(100 * d.fanSpeed)} % of full (sized for the room; PWM or a speed controller)`);
     L.push("", "CARBON");
     L.push(`  ${C.CARBON_TYPES[p.carbonType].label}, ${p.granule} mm, bulk density ${p.bulkDensity} kg/m³`);
