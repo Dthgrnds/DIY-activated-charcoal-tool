@@ -58,13 +58,19 @@ export const FAN_PRESETS = [
   { id: "140-air", size: 140, kind: "Airflow", cfm: 70, mmH2O: 1.5 },
   { id: "140-sp", size: 140, kind: "Static pressure", cfm: 80, mmH2O: 2.5 },
   { id: "200-air", size: 200, kind: "Airflow", cfm: 110, mmH2O: 1.2 },
+  // Mixed-flow inline duct fans (round collar), e.g. AC Infinity Cloudline S4
+  // (205 CFM, 223 Pa) and S6 (about 400 CFM, 503 Pa). Their curve sags more
+  // than the straight-line model in the middle; it stays an estimate.
+  { id: "duct-100", size: 100, kind: "Inline duct fan", shape: "round", cfm: 205, mmH2O: 22.7 },
+  { id: "duct-150", size: 150, kind: "Inline duct fan", shape: "round", cfm: 400, mmH2O: 51.3 },
 ];
+export const isDuct = (id) => (FAN_PRESETS.find((x) => x.id === id) || {}).shape === "round";
 export function presetFan(id) {
   const f = FAN_PRESETS.find((x) => x.id === id);
   return {
-    shape: "square", size: f.size, holeSpacing: FAN_SIZES[f.size].holeSpacing,
+    shape: f.shape || "square", size: f.size, holeSpacing: f.shape === "round" ? 0 : FAN_SIZES[f.size].holeSpacing,
     qMax: f.cfm * FLOW_UNITS.CFM, pMax: f.mmH2O * PRESSURE_UNITS.mmH2O,
-    label: `${f.size} mm ${f.kind.toLowerCase()} fan (${f.cfm} CFM, ${f.mmH2O} mmH₂O)`,
+    label: `${f.size} mm ${f.kind.toLowerCase()}${f.shape === "round" ? "" : " fan"} (${f.cfm} CFM, ${f.mmH2O} mmH₂O)`,
   };
 }
 
@@ -378,10 +384,15 @@ export function design(p) {
     // A recirculating room that needs less air than the fan moves through its
     // own filter gets a filter sized for the room. Exhaust air passes once, so
     // it keeps the contact time per pass.
+    // A room that needs more air than that gets a thin bed at full speed (as
+    // much air as the printer allows if it cannot reach the target).
     let room = null;
-    if (need > 0 && need < 0.97 * full.q && p.airPath !== "exhaust")
-      room = p.fanControl === "slowed" ? designForFlow(p, need) : designFullSpeed(p, need);
-    d = room && room.carbonMass < full.carbonMass ? room : full;
+    const fullMeets = full.q >= 0.97 * need;
+    if (need > 0 && p.airPath !== "exhaust")
+      room = fullMeets ? (p.fanControl === "slowed" ? designForFlow(p, need) : designFullSpeed(p, need))
+        : designFullSpeed(p, need) || designMostAir(p, need);
+    const better = room && (fullMeets ? room.carbonMass < full.carbonMass : room.q > full.q);
+    d = better ? room : full;
   }
   d.qRequired = need;
   d.airChanges = p.roomVolume > 0 ? d.q / p.roomVolume : 0;
@@ -439,7 +450,7 @@ function designFullSpeed(p, q) {
   const inner = autoI ? autoInner(p) : p.innerDiameter;
   const depth = autoD ? thinDepth(p) : p.bedDepth;
   const hCarbon = zoneFor((h) => (bed(p, depth, inner, h).volume * 3600) / q >= p.ebct);
-  const hLoad = zoneFor((h) => operatingPoint(p, depth, inner, h) >= p.fanLoad * p.qMax);
+  const hLoad = zoneFor((h) => operatingPoint(p, depth, inner, h) >= Math.max(p.fanLoad * p.qMax, q));
   const cap = zoneMax(p, depth), h = Math.max(hCarbon, hLoad);
   if (h > cap) return null;
   const d = evaluate(p, depth, inner, h);
@@ -447,6 +458,31 @@ function designFullSpeed(p, q) {
   d.autoDepth = autoD; d.autoInner = autoI;
   d.grown = { inner: 0, depth: 0 };
   d.sizedForRoom = true; d.fullSpeedRoom = true;
+  d.fanSpeed = 1;
+  d.fanCurve = { qMax: p.qMax, pMax: p.pMax };
+  return d;
+}
+// As tall and wide as the printer allows. The bed is the deepest (most
+// carbon) that still moves the room's air; if none does, the thin bed (most air).
+function designMostAir(p, need) {
+  const autoI = !(p.innerDiameter > 0), autoD = !(p.bedDepth > 0);
+  const at = (depth) => {
+    const cap = zoneMax(p, depth);
+    let inner = autoI ? autoInner(p) : p.innerDiameter;
+    if (autoI) while (inner + FIXED.depthStep <= innerMax(p) && evaluate(p, depth, inner + FIXED.depthStep, cap).fits.x) inner += FIXED.depthStep;
+    return evaluate(p, depth, inner, cap);
+  };
+  let d = at(autoD ? thinDepth(p) : p.bedDepth);
+  if (autoD && d.q >= 0.97 * need)
+    for (let depth = d.depth + FIXED.depthStep; depth <= autoDepth(p) * 2; depth += FIXED.depthStep) {
+      const e = at(depth);
+      if (e.q < 0.97 * need || !e.fits.x) break;
+      d = e;
+    }
+  d.zoneEbct = d.hZone; d.zoneLoad = d.hZone; d.capped = false;
+  d.autoDepth = autoD; d.autoInner = autoI;
+  d.grown = { inner: 0, depth: 0 };
+  d.sizedForRoom = true; d.fullSpeedRoom = true; d.mostAir = true;
   d.fanSpeed = 1;
   d.fanCurve = { qMax: p.qMax, pMax: p.pMax };
   return d;
@@ -528,14 +564,15 @@ export function roomOptions(p) {
   const need = p.roomVolume * p.airChanges;
   const rows = FAN_PRESETS.map((f) => {
     const fan = presetFan(f.id);
-    const q = { ...p, fanShape: "square", fanSize: fan.size, holeSpacing: fan.holeSpacing, qMax: fan.qMax, pMax: fan.pMax, innerDiameter: 0 };
+    const q = { ...p, fanShape: fan.shape, fanSize: fan.size, holeSpacing: fan.holeSpacing, qMax: fan.qMax, pMax: fan.pMax, innerDiameter: 0 };
     const d = design(q);
     return { preset: f.id, fan, design: d, meets: d.q >= 0.995 * need, fits: d.fits.x && d.fits.z && d.fits.mesh };
   });
-  // fans that need not run slower than speedMin first, then least carbon, then the smaller fan
-  const slow = (r) => (r.design.fanSpeed < TARGETS.speedMin ? 1 : 0);
+  // PC fans before duct fans, fans that need not run slower than speedMin first,
+  // then least carbon, then the smaller fan
+  const slow = (r) => (r.design.fanSpeed < TARGETS.speedMin ? 1 : 0), duct = (r) => (isDuct(r.preset) ? 1 : 0);
   const ok = rows.filter((r) => r.meets && r.fits)
-    .sort((a, b) => slow(a) - slow(b) || a.design.carbonMass - b.design.carbonMass || a.fan.size - b.fan.size);
+    .sort((a, b) => duct(a) - duct(b) || slow(a) - slow(b) || a.design.carbonMass - b.design.carbonMass || a.fan.size - b.fan.size);
   return { need, rows, best: ok.length ? ok[0].preset : null };
 }
 
@@ -559,6 +596,8 @@ function advice(p, d) {
     n.push(["info", d.carbonShort
       ? `Your ${p.carbonKg} kg does not fit within ${isMesh(p) ? "the mesh height limit" : "your printer's height"}: the filter holds ${d.carbonMass.toFixed(2)} kg, the rest is a refill.`
       : `Sized to hold your ${p.carbonKg} kg of carbon (${d.fillVolume.toFixed(1)} L) in a ${d.depth} mm bed.`]);
+  } else if (d.mostAir) {
+    n.push(["info", `The room needs more air than this fan moves through a filter sized for contact time, so the filter is as tall and wide as your printer allows, with the deepest bed (${d.depth} mm) that still lets the fan move ${d.q >= 0.97 * d.qRequired ? "the room's air" : "the most air"}: ${Math.round(d.q)} m³/h. Per hour the air spends ${d.contactPerHour.toFixed(1)} s in the carbon; a second filter doubles that.`]);
   } else if (d.fullSpeedRoom) {
     n.push(["info", `Sized for the room with the fan at full speed: a thin bed (${d.depth} mm) lets it move ${Math.round(d.q)} m³/h, ${d.airChanges.toFixed(0)} air changes per hour at ${d.ebct.toFixed(2)} s each. Per hour that is ${d.contactPerHour.toFixed(1)} s in the carbon, the same as ${p.airChanges} changes at ${(d.contactPerHour / p.airChanges).toFixed(2)} s. Short passes use the carbon well; the carbon amount sets how long it lasts.`]);
   } else if (d.sizedForRoom) {

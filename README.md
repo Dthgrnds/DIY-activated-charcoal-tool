@@ -20,7 +20,12 @@ The page opens in **Simple** mode: three questions and a plain answer.
    grow tent, or your own target. The use sets the air changes per hour and
    whether the air goes back into the space or outside; then enter the size
    of the space.
-2. **Which fan?** A common PC fan, your own, or "recommend one for me".
+2. **Which fan?** A common PC fan, a 100 or 150 mm inline duct fan, your own,
+   or "recommend one for me". The recommendation takes a PC fan when one
+   reaches the target; otherwise an inline duct fan (about ten times the
+   pressure, so far more air through the same carbon), and it says why. When
+   no fan reaches the target with one printable filter, the answer says how
+   many filters it would take.
 3. **What charcoal?** Type and granule size, and optionally how much you
    have: the filter is then sized to hold it, with a note on how that
    compares with what the space needs. Left empty, the tool says how much

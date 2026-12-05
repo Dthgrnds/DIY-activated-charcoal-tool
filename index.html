@@ -1765,13 +1765,19 @@ const FAN_PRESETS = [
   { id: "140-air", size: 140, kind: "Airflow", cfm: 70, mmH2O: 1.5 },
   { id: "140-sp", size: 140, kind: "Static pressure", cfm: 80, mmH2O: 2.5 },
   { id: "200-air", size: 200, kind: "Airflow", cfm: 110, mmH2O: 1.2 },
+  // Mixed-flow inline duct fans (round collar), e.g. AC Infinity Cloudline S4
+  // (205 CFM, 223 Pa) and S6 (about 400 CFM, 503 Pa). Their curve sags more
+  // than the straight-line model in the middle; it stays an estimate.
+  { id: "duct-100", size: 100, kind: "Inline duct fan", shape: "round", cfm: 205, mmH2O: 22.7 },
+  { id: "duct-150", size: 150, kind: "Inline duct fan", shape: "round", cfm: 400, mmH2O: 51.3 },
 ];
+const isDuct = (id) => (FAN_PRESETS.find((x) => x.id === id) || {}).shape === "round";
 function presetFan(id) {
   const f = FAN_PRESETS.find((x) => x.id === id);
   return {
-    shape: "square", size: f.size, holeSpacing: FAN_SIZES[f.size].holeSpacing,
+    shape: f.shape || "square", size: f.size, holeSpacing: f.shape === "round" ? 0 : FAN_SIZES[f.size].holeSpacing,
     qMax: f.cfm * FLOW_UNITS.CFM, pMax: f.mmH2O * PRESSURE_UNITS.mmH2O,
-    label: `${f.size} mm ${f.kind.toLowerCase()} fan (${f.cfm} CFM, ${f.mmH2O} mmH₂O)`,
+    label: `${f.size} mm ${f.kind.toLowerCase()}${f.shape === "round" ? "" : " fan"} (${f.cfm} CFM, ${f.mmH2O} mmH₂O)`,
   };
 }
 
@@ -2085,10 +2091,15 @@ function design(p) {
     // A recirculating room that needs less air than the fan moves through its
     // own filter gets a filter sized for the room. Exhaust air passes once, so
     // it keeps the contact time per pass.
+    // A room that needs more air than that gets a thin bed at full speed (as
+    // much air as the printer allows if it cannot reach the target).
     let room = null;
-    if (need > 0 && need < 0.97 * full.q && p.airPath !== "exhaust")
-      room = p.fanControl === "slowed" ? designForFlow(p, need) : designFullSpeed(p, need);
-    d = room && room.carbonMass < full.carbonMass ? room : full;
+    const fullMeets = full.q >= 0.97 * need;
+    if (need > 0 && p.airPath !== "exhaust")
+      room = fullMeets ? (p.fanControl === "slowed" ? designForFlow(p, need) : designFullSpeed(p, need))
+        : designFullSpeed(p, need) || designMostAir(p, need);
+    const better = room && (fullMeets ? room.carbonMass < full.carbonMass : room.q > full.q);
+    d = better ? room : full;
   }
   d.qRequired = need;
   d.airChanges = p.roomVolume > 0 ? d.q / p.roomVolume : 0;
@@ -2146,7 +2157,7 @@ function designFullSpeed(p, q) {
   const inner = autoI ? autoInner(p) : p.innerDiameter;
   const depth = autoD ? thinDepth(p) : p.bedDepth;
   const hCarbon = zoneFor((h) => (bed(p, depth, inner, h).volume * 3600) / q >= p.ebct);
-  const hLoad = zoneFor((h) => operatingPoint(p, depth, inner, h) >= p.fanLoad * p.qMax);
+  const hLoad = zoneFor((h) => operatingPoint(p, depth, inner, h) >= Math.max(p.fanLoad * p.qMax, q));
   const cap = zoneMax(p, depth), h = Math.max(hCarbon, hLoad);
   if (h > cap) return null;
   const d = evaluate(p, depth, inner, h);
@@ -2154,6 +2165,31 @@ function designFullSpeed(p, q) {
   d.autoDepth = autoD; d.autoInner = autoI;
   d.grown = { inner: 0, depth: 0 };
   d.sizedForRoom = true; d.fullSpeedRoom = true;
+  d.fanSpeed = 1;
+  d.fanCurve = { qMax: p.qMax, pMax: p.pMax };
+  return d;
+}
+// As tall and wide as the printer allows. The bed is the deepest (most
+// carbon) that still moves the room's air; if none does, the thin bed (most air).
+function designMostAir(p, need) {
+  const autoI = !(p.innerDiameter > 0), autoD = !(p.bedDepth > 0);
+  const at = (depth) => {
+    const cap = zoneMax(p, depth);
+    let inner = autoI ? autoInner(p) : p.innerDiameter;
+    if (autoI) while (inner + FIXED.depthStep <= innerMax(p) && evaluate(p, depth, inner + FIXED.depthStep, cap).fits.x) inner += FIXED.depthStep;
+    return evaluate(p, depth, inner, cap);
+  };
+  let d = at(autoD ? thinDepth(p) : p.bedDepth);
+  if (autoD && d.q >= 0.97 * need)
+    for (let depth = d.depth + FIXED.depthStep; depth <= autoDepth(p) * 2; depth += FIXED.depthStep) {
+      const e = at(depth);
+      if (e.q < 0.97 * need || !e.fits.x) break;
+      d = e;
+    }
+  d.zoneEbct = d.hZone; d.zoneLoad = d.hZone; d.capped = false;
+  d.autoDepth = autoD; d.autoInner = autoI;
+  d.grown = { inner: 0, depth: 0 };
+  d.sizedForRoom = true; d.fullSpeedRoom = true; d.mostAir = true;
   d.fanSpeed = 1;
   d.fanCurve = { qMax: p.qMax, pMax: p.pMax };
   return d;
@@ -2235,14 +2271,15 @@ function roomOptions(p) {
   const need = p.roomVolume * p.airChanges;
   const rows = FAN_PRESETS.map((f) => {
     const fan = presetFan(f.id);
-    const q = { ...p, fanShape: "square", fanSize: fan.size, holeSpacing: fan.holeSpacing, qMax: fan.qMax, pMax: fan.pMax, innerDiameter: 0 };
+    const q = { ...p, fanShape: fan.shape, fanSize: fan.size, holeSpacing: fan.holeSpacing, qMax: fan.qMax, pMax: fan.pMax, innerDiameter: 0 };
     const d = design(q);
     return { preset: f.id, fan, design: d, meets: d.q >= 0.995 * need, fits: d.fits.x && d.fits.z && d.fits.mesh };
   });
-  // fans that need not run slower than speedMin first, then least carbon, then the smaller fan
-  const slow = (r) => (r.design.fanSpeed < TARGETS.speedMin ? 1 : 0);
+  // PC fans before duct fans, fans that need not run slower than speedMin first,
+  // then least carbon, then the smaller fan
+  const slow = (r) => (r.design.fanSpeed < TARGETS.speedMin ? 1 : 0), duct = (r) => (isDuct(r.preset) ? 1 : 0);
   const ok = rows.filter((r) => r.meets && r.fits)
-    .sort((a, b) => slow(a) - slow(b) || a.design.carbonMass - b.design.carbonMass || a.fan.size - b.fan.size);
+    .sort((a, b) => duct(a) - duct(b) || slow(a) - slow(b) || a.design.carbonMass - b.design.carbonMass || a.fan.size - b.fan.size);
   return { need, rows, best: ok.length ? ok[0].preset : null };
 }
 
@@ -2266,6 +2303,8 @@ function advice(p, d) {
     n.push(["info", d.carbonShort
       ? `Your ${p.carbonKg} kg does not fit within ${isMesh(p) ? "the mesh height limit" : "your printer's height"}: the filter holds ${d.carbonMass.toFixed(2)} kg, the rest is a refill.`
       : `Sized to hold your ${p.carbonKg} kg of carbon (${d.fillVolume.toFixed(1)} L) in a ${d.depth} mm bed.`]);
+  } else if (d.mostAir) {
+    n.push(["info", `The room needs more air than this fan moves through a filter sized for contact time, so the filter is as tall and wide as your printer allows, with the deepest bed (${d.depth} mm) that still lets the fan move ${d.q >= 0.97 * d.qRequired ? "the room's air" : "the most air"}: ${Math.round(d.q)} m³/h. Per hour the air spends ${d.contactPerHour.toFixed(1)} s in the carbon; a second filter doubles that.`]);
   } else if (d.fullSpeedRoom) {
     n.push(["info", `Sized for the room with the fan at full speed: a thin bed (${d.depth} mm) lets it move ${Math.round(d.q)} m³/h, ${d.airChanges.toFixed(0)} air changes per hour at ${d.ebct.toFixed(2)} s each. Per hour that is ${d.contactPerHour.toFixed(1)} s in the carbon, the same as ${p.airChanges} changes at ${(d.contactPerHour / p.airChanges).toFixed(2)} s. Short passes use the carbon well; the carbon amount sets how long it lasts.`]);
   } else if (d.sizedForRoom) {
@@ -2276,7 +2315,7 @@ function advice(p, d) {
   return n;
 }
 
-return {FLOW_UNITS, PRESSURE_UNITS, VOLUME_UNITS, CARBON_TYPES, FAN_SIZES, FAN_PRESETS, presetFan, TARGETS, DEFAULTS, FIXED, gridDepth, gridGap, autoDepth, isMesh, meshThickness, meshOpen, slotWidth, walls, autoInner, carbonProps, losses, fanPressure, operatingPoint, topBand, fanHolder, evaluate, design, slowedFan, thinDepth, roomOptions};
+return {FLOW_UNITS, PRESSURE_UNITS, VOLUME_UNITS, CARBON_TYPES, FAN_SIZES, FAN_PRESETS, isDuct, presetFan, TARGETS, DEFAULTS, FIXED, gridDepth, gridGap, autoDepth, isMesh, meshThickness, meshOpen, slotWidth, walls, autoInner, carbonProps, losses, fanPressure, operatingPoint, topBand, fanHolder, evaluate, design, slowedFan, thinDepth, roomOptions};
 })();
 </script>
 <script>window.__loaded.filtercalc = typeof window.FilterCalc === "object";</script>
@@ -2578,7 +2617,7 @@ return {NOZZLES, PRINT, printedVolume, printTime, grams, metres};
     "lineWidth", "maxGap", "wavesPerCm", "bandHeight", "pointsPerWave", "meshAperture", "meshWire", "meshOverlap", "meshMaxHeight", "carbonKg"];
   const OPTIONAL = new Set(["roomVolume", "bedDepth", "innerDiameter", "maxGap", "carbonKg"]);   // empty = 0 (none / auto)
   const fill = (sel, entries) => { $(sel).innerHTML = entries.map(([v, t]) => `<option value="${esc(v)}">${esc(t)}</option>`).join(""); };
-  fill("fanPreset", [...C.FAN_PRESETS.map((f) => [f.id, `${f.size} mm ${f.kind.toLowerCase()} (${f.cfm} CFM, ${f.mmH2O} mmH₂O)`]),
+  fill("fanPreset", [...C.FAN_PRESETS.map((f) => [f.id, `${f.size} mm ${f.kind.toLowerCase()} (${f.cfm} CFM, ${f.shape === "round" ? Math.round(f.mmH2O * 9.80665) + " Pa" : f.mmH2O + " mmH₂O"})`]),
     ["custom", "Other square PC fan"], ["round", "Round collar (duct or inline fan)"]]);
   fill("qUnit", Object.keys(C.FLOW_UNITS).map((u) => [u, u.replace("m3", "m³")]));
   fill("pUnit", Object.keys(C.PRESSURE_UNITS).map((u) => [u, u.replace("H2O", "H₂O")]));
@@ -2613,7 +2652,7 @@ return {NOZZLES, PRINT, printedVolume, printTime, grams, metres};
   }
   function readForm() {
     const p = { mode: mode(), fanPreset: $("fanPreset").value, carbonType: $("carbonType").value, wall: $("wall").value, fanControl: $("fanControl").value, airPath: $("airPath").value };
-    p.fanShape = p.fanPreset === "round" ? "round" : "square";
+    p.fanShape = p.fanPreset === "round" || C.isDuct(p.fanPreset) ? "round" : "square";
     for (const k of NUM) p[k] = fromField(k);
     p.pointsPerWave = Math.round(p.pointsPerWave);
     p.units = { q: $("qUnit").value, p: $("pUnit").value, v: $("vUnit").value, ac: $("acUnit").value };
@@ -2649,7 +2688,7 @@ return {NOZZLES, PRINT, printedVolume, printTime, grams, metres};
     const id = $("fanPreset").value;
     if (C.FAN_PRESETS.some((f) => f.id === id)) {
       const f = C.presetFan(id);
-      $("fanSize").value = toField("fanSize", f.size); $("holeSpacing").value = toField("holeSpacing", f.holeSpacing);
+      $("fanSize").value = toField("fanSize", f.size); if (f.shape === "square") $("holeSpacing").value = toField("holeSpacing", f.holeSpacing);
       $("qMax").value = toField("qMax", f.qMax); $("pMax").value = toField("pMax", f.pMax);
     } else if (id === "round" && C.FAN_SIZES[fromField("fanSize")]) {
       $("fanSize").value = "100";          // a square fan size is rarely a duct size
@@ -2657,7 +2696,7 @@ return {NOZZLES, PRINT, printedVolume, printTime, grams, metres};
     modeUI();
   });
   for (const k of ["fanSize", "holeSpacing", "qMax", "pMax"]) $(k).addEventListener("input", () => {
-    if (C.FAN_PRESETS.some((f) => f.id === $("fanPreset").value)) $("fanPreset").value = "custom";
+    if (C.FAN_PRESETS.some((f) => f.id === $("fanPreset").value)) $("fanPreset").value = C.isDuct($("fanPreset").value) ? "round" : "custom";
     if (k === "fanSize" && $("fanPreset").value === "custom") {
       const s = C.FAN_SIZES[fromField("fanSize")]; if (s) $("holeSpacing").value = toField("holeSpacing", s.holeSpacing);
     }
@@ -2665,7 +2704,7 @@ return {NOZZLES, PRINT, printedVolume, printTime, grams, metres};
   });
   $("carbonType").addEventListener("change", () => { $("bulkDensity").value = C.CARBON_TYPES[$("carbonType").value].bulkDensity; });
   function modeUI() {
-    const room = mode() === "room", round = $("fanPreset").value === "round", mesh = $("wall").value === "mesh";
+    const room = mode() === "room", round = $("fanPreset").value === "round" || C.isDuct($("fanPreset").value), mesh = $("wall").value === "mesh";
     $("meshSet").hidden = !mesh; $("latticeSet").hidden = mesh;
     $("walltip").textContent = mesh
       ? "Cut two pieces of mesh, roll them into tubes and glue them into printed slots: a base, an outer and an inner lid ring, and a fan holder on top. Only the short parts are printed, so the filter can be taller than your printer."
@@ -2784,7 +2823,7 @@ return {NOZZLES, PRINT, printedVolume, printTime, grams, metres};
     ];
     rows.push(
       ["Carbon bed Ø", `${fmt(d.outerBedD, 0)} / ${fmt(d.inner, 0)}`, `depth ${fmt(d.depth, 0)}${d.autoDepth ? " (auto)" : ""}`],
-      ["Perforated height", `${fmt(d.hZone, 0)}`, d.sizedForRoom && !d.fullSpeedRoom ? (d.zoneSpeed > d.zoneEbct ? "set by fan speed reserve" : "set by contact time") : (d.zoneLoad >= d.zoneEbct ? "set by fan working point" : "set by contact time")],
+      ["Perforated height", `${fmt(d.hZone, 0)}`, d.sizedForRoom && !d.fullSpeedRoom ? (d.zoneSpeed > d.zoneEbct ? "set by fan speed reserve" : "set by contact time") : (d.mostAir ? "set by your printer" : d.zoneLoad >= d.zoneEbct ? "set by fan working point" : "set by contact time")],
       ["Closed band at top", `${fmt(d.topBand, 0)}`, "carbon settling"],
       ["Inner tube inside Ø", `${fmt(d.innerID)}`, ""],
       ["Assembled height", `${fmt(d.assemblyHeight, 0)}`, "without fan"],
@@ -3013,7 +3052,7 @@ ${slow ? `<line x1="${x(0)}" y1="${y(p.pMax)}" x2="${x(p.qMax)}" y2="${y(0)}" st
       const r = C.roomOptions(p);
       const pick = roomTable(p, r);
       const f = C.presetFan(pick || "120-sp");
-      q = { ...p, fanShape: "square", fanPreset: pick, innerDiameter: 0, fanSize: f.size, holeSpacing: f.holeSpacing, qMax: f.qMax, pMax: f.pMax };
+      q = { ...p, fanShape: f.shape, fanPreset: pick, innerDiameter: 0, fanSize: f.size, holeSpacing: f.holeSpacing || p.holeSpacing, qMax: f.qMax, pMax: f.pMax };
     }
     const d = C.design(q);
     try { localStorage.setItem("carbonFilter.params", JSON.stringify({ ...p, roomPick })); } catch (e) { /* storage unavailable */ }
@@ -3210,6 +3249,8 @@ ${slow ? `<line x1="${x(0)}" y1="${y(p.pMax)}" x2="${x(p.qMax)}" y2="${y(0)}" st
     wef: { t: "WEF: industrial odour-control carbon, 2–4 s contact", u: "https://www.wef.org/globalassets/assets-wef/2-resources/online-education/webcasts/presentation-handouts/presentation-handouts-02282019-final.pdf", k: "industry practice" },
     styrene: { t: "Resin/FDM emission study: a carbon + HEPA purifier removed ~70 % of styrene", u: "https://pmc.ncbi.nlm.nih.gov/articles/PMC12848961/", k: "study" },
     nevermore: { t: "Nevermore community filters: ~80 g (Micro) to over 1 kg (Max)", u: "https://github.com/Dfdye/Nevermore_Max", k: "community" },
+    duct4: { t: "AC Infinity Cloudline S4, 100 mm inline fan: 205 CFM, 223 Pa", u: "https://acinfinity.com/hydroponics-growers/ventilation/inline-fan-systems/cloudline-pro-s4-quiet-inline-duct-fan-system-with-speed-controller-4-inch/", k: "data sheet" },
+    duct6: { t: "AC Infinity Cloudline S6, 150 mm inline fan: about 400 CFM, 503 Pa", u: "https://acinfinity.com/hydroponics-growers/ventilation/inline-fan-systems/cloudline-pro-s6-quiet-inline-duct-fan-system-with-speed-controller-6-inch", k: "data sheet" },
   };
   const cite = (...ks) => ks.map((k) => `<a href="${SRC[k].u}" target="_blank" rel="noopener">${SRC[k].t}</a><span class="kind">${SRC[k].k}</span>`).join("<br>");
 
@@ -3245,7 +3286,8 @@ ${slow ? `<line x1="${x(0)}" y1="${y(p.pMax)}" x2="${x(p.qMax)}" y2="${y(0)}" st
   // ---- form ----
   let use = "fdm";
   $("uses").innerHTML = Object.entries(USES).map(([k, u]) => `<label class="use"><input type="radio" name="s_use" value="${k}"${k === use ? " checked" : ""}><b>${u.name}</b><span>${u.desc}</span></label>`).join("");
-  $("fan").innerHTML = `<option value="auto">Recommend one for me</option>` + C.FAN_PRESETS.map((f) => `<option value="${f.id}">${f.size} mm ${f.kind.toLowerCase()} (${f.cfm} CFM)</option>`).join("") + `<option value="custom">My own fan…</option>`;
+  const fanOpt = (f) => `<option value="${f.id}">${f.size} mm ${f.kind.toLowerCase()} (${f.cfm} CFM)</option>`;
+  $("fan").innerHTML = `<option value="auto">Recommend one for me</option><optgroup label="PC fans">${C.FAN_PRESETS.filter((f) => f.shape !== "round").map(fanOpt).join("")}</optgroup><optgroup label="Inline duct fans (round collar)">${C.FAN_PRESETS.filter((f) => f.shape === "round").map(fanOpt).join("")}</optgroup><option value="custom">My own PC fan…</option>`;
   $("fan").value = "auto";
   function setUse(k) {
     use = k; const u = USES[k];
@@ -3275,24 +3317,38 @@ ${slow ? `<line x1="${x(0)}" y1="${y(p.pMax)}" x2="${x(p.qMax)}" y2="${y(0)}" st
     if (id === "auto") id = "120-sp";
     if (id === "custom") return { ...base, fanShape: "square", fanSize: num("fsize") || 120, holeSpacing: 105, qMax: (num("cfm") || 60) * C.FLOW_UNITS.CFM, pMax: (num("mmh2o") || 3.5) * C.PRESSURE_UNITS.mmH2O };
     const f = C.presetFan(id);
-    return { ...base, fanShape: "square", fanPreset: id, fanSize: f.size, holeSpacing: f.holeSpacing, qMax: f.qMax, pMax: f.pMax };
+    return { ...base, fanShape: f.shape, fanPreset: id, fanSize: f.size, holeSpacing: f.holeSpacing || 105, qMax: f.qMax, pMax: f.pMax };
+  };
+  const fanName = (id) => {
+    if (id === "custom") return "your fan";
+    const f = C.FAN_PRESETS.find((x) => x.id === id);
+    return `${String(f.size).startsWith("8") ? "an" : "a"} ${f.size} mm ${f.kind.toLowerCase()}${f.shape === "round" ? "" : " fan"}`;
   };
   // Recommend: the fan that meets the target, works comfortably and fits, with the least carbon
   // (or, with your carbon, the one that cleans most while working comfortably).
+  // Tiers: a PC fan that meets the target comfortably (least carbon, or with
+  // your carbon the most air); else an inline duct fan that does; else the
+  // fan that moves the most air; else the least choked.
   let pickWhy = "";
   function pickFan(base) {
-    const rows = C.FAN_PRESETS.map((f) => { const p = withFan(base, f.id); return { id: f.id, d: C.design(p) }; })
+    const rows = C.FAN_PRESETS.map((f) => { const p = withFan(base, f.id); return { id: f.id, duct: f.shape === "round", d: C.design(p) }; })
       .filter((r) => r.d.fits.x && r.d.fits.z && r.d.fits.mesh);
     const comfy = (r) => r.d.fanLoad >= C.TARGETS.fanLoadMin && r.d.fanSpeed >= C.TARGETS.speedMin;
     const need = base.roomVolume * base.airChanges;
     const meets = (r) => r.d.q >= 0.97 * need;
-    // 1. comfortable and meets the target: least carbon (or, with your carbon, most air)
-    // 2. comfortable: most air   3. otherwise: the least choked
-    let pool = rows.filter((r) => comfy(r) && meets(r)), by = base.carbonKg > 0 ? (a, b) => b.d.q - a.d.q : (a, b) => a.d.carbonMass - b.d.carbonMass || a.d.q - b.d.q;
-    if (!pool.length) { pool = rows.filter(comfy); by = (a, b) => b.d.q - a.d.q; }
-    if (!pool.length) { pool = rows; by = (a, b) => b.d.fanLoad - a.d.fanLoad; }
+    const least = base.carbonKg > 0 ? (a, b) => b.d.q - a.d.q : (a, b) => a.d.carbonMass - b.d.carbonMass || a.d.q - b.d.q;
+    const most = (a, b) => b.d.q - a.d.q;
+    const pcBest = rows.filter((r) => !r.duct && comfy(r)).sort(most)[0];
+    const filters = (r) => Math.ceil(need / r.d.q - 0.03);
+    let pool = rows.filter((r) => !r.duct && comfy(r) && meets(r)), by = least;
+    if (pool.length) pickWhy = base.carbonKg > 0 ? "Picked for you: of the common PC fans, it cleans the most with your carbon." : "Picked for you: of the common PC fans, it meets the target with the least carbon.";
+    else if ((pool = rows.filter((r) => r.duct && comfy(r) && meets(r))).length) {
+      pickWhy = `Picked for you: no PC fan reaches ${Math.round(need)} m³/h through one filter that fits your printer${pcBest ? ` (the best, ${fanName(pcBest.id)}, moves ${Math.round(pcBest.d.q)} m³/h: it would take ${filters(pcBest)} such filters)` : ""}. An inline duct fan builds far more pressure and does it with one filter.`;
+    } else if ((pool = rows.filter(comfy)).length) {
+      by = most;
+      pickWhy = "No common fan reaches the target with one filter that fits your printer; this one moves the most air.";
+    } else { pool = rows; by = (a, b) => b.d.fanLoad - a.d.fanLoad; pickWhy = "None of the common fans works comfortably with this much carbon; this one copes best."; }
     pool.sort(by);
-    pickWhy = !rows.some((r) => comfy(r) && meets(r)) ? (rows.some(comfy) ? "None of the common PC fans reaches the target; this one moves the most air." : "None of the common PC fans works comfortably with this much carbon; this one copes best.") : base.carbonKg > 0 ? "Picked for you: it cleans the most with your carbon." : "Picked for you: it meets the target with the least carbon.";
     return pool[0] ? pool[0].id : "120-sp";
   }
 
@@ -3322,11 +3378,17 @@ ${slow ? `<line x1="${x(0)}" y1="${y(p.pMax)}" x2="${x(p.qMax)}" y2="${y(0)}" st
     const p = withFan(base, fanId);
     const d = C.design(p);
     const recirc = path !== "exhaust";
-    const fan = fanId === "custom" ? "your fan" : (() => { const f = C.FAN_PRESETS.find((x) => x.id === fanId); return `a ${f.size} mm ${f.kind.toLowerCase()} fan`; })();
+    const fan = fanName(fanId), duct = C.isDuct(fanId);
+    // the recommended fan, to point at when the chosen one falls short
+    const recId = $("fan").value === "auto" ? fanId : pickFan(base), recD = recId === fanId ? d : C.design(withFan(base, recId));
     $("volOut").textContent = vol > 0 ? `${f1(vol, vol < 1 ? 2 : 1)} m³` : "Enter all three sizes.";
     $("pathHint").textContent = recirc ? "Back into the same space: many passes, each short." : "Out of the space: one pass, so each must be long enough.";
 
     const achV = d.airChanges, need = vol * ach;
+    const short = vol > 0 && achV < 0.95 * ach, nFilters = Math.ceil(need / d.q - 0.03);
+    const recMeets = recId !== fanId && recD.q >= 0.97 * need;
+    const howToReach = short ? (d.fanLoad < 0.3 ? "More carbon or a smaller fan would help."
+      : `${nFilters <= 6 ? `${nFilters} filters like this one, side by side, would reach it` : "It would take many filters like this one"}${recMeets ? `; or ${fanName(recId)} reaches it with one filter (choose “Recommend one for me”)` : !duct ? "; or a stronger fan, such as an inline duct fan" : ""}.`) : "";
     const cph = d.contactPerHour, cphNeed = ach * 0.2;
     // ---- verdicts ----
     const clean = recirc
@@ -3338,13 +3400,13 @@ ${slow ? `<line x1="${x(0)}" y1="${y(p.pMax)}" x2="${x(p.qMax)}" y2="${y(0)}" st
     const word = { ok: "✓ Good", warn: "⚠ Check", bad: "✕ Not enough" };
 
     $("answer").innerHTML = vol > 0
-      ? `With ${fan}, this filter passes the air of your ${f1(vol, vol < 1 ? 2 : 1)} m³ ${USES[use].short} through the carbon <b>${f1(achV, achV < 10 ? 1 : 0)} times an hour</b> (target ${f1(ach, 0)}). It holds <b>${f1(d.carbonMass, 2)} kg</b> of carbon and is <b>${f1(d.outerOD, 0)} × ${f1(d.assemblyHeight, 0)} mm</b>.`
+      ? `With ${fan}, this filter passes the air of your ${f1(vol, vol < 1 ? 2 : 1)} m³ ${USES[use].short} through the carbon <b>${f1(achV, achV < 10 ? 1 : 0)} times an hour</b> (target ${f1(ach, 0)}).${short && d.fanLoad >= 0.3 ? ` One filter is not enough here: ${nFilters <= 6 ? `about ${nFilters} like it would be needed` : "it would take many"}${recMeets ? `, or ${fanName(recId)}` : ""}.` : ""} It holds <b>${f1(d.carbonMass, 2)} kg</b> of carbon and is <b>${f1(d.outerOD, 0)} × ${f1(d.assemblyHeight, 0)} mm</b>.`
       : "Enter the size of the space.";
 
     const cards = [];
     cards.push(`<div class="card wide"><h3>Cleaning <span class="verdict ${clean}">${word[clean]}</span></h3>
   <div class="big">${f1(achV, achV < 10 ? 1 : 0)} <small>air changes per hour · ${f1(d.q, 0)} m³/h</small></div>
-  <p>${achV >= 0.95 * ach ? (recirc && cph < 0.95 * cphNeed ? `Enough air changes (target ${f1(ach, 0)}), but the air spends too little time in the carbon per hour: more carbon would help.` : `Meets the target of ${f1(ach, 0)} per hour for a ${USES[use].short}.`) : `Below the target of ${f1(ach, 0)} per hour: it would need ${f1(need, 0)} m³/h. ${d.fanLoad < 0.3 ? "More carbon or a smaller fan" : "A stronger fan or a second filter"} would help.`}
+  <p>${achV >= 0.95 * ach ? (recirc && cph < 0.95 * cphNeed ? `Enough air changes (target ${f1(ach, 0)}), but the air spends too little time in the carbon per hour: more carbon would help${d.mostAir || !fits ? ", in a second filter (this one is as big as your printer allows)" : ""}.` : `Meets the target of ${f1(ach, 0)} per hour for a ${USES[use].short}.`) : `Below the target of ${f1(ach, 0)} per hour: it would need ${f1(need, 0)} m³/h. ${howToReach}`}
   ${recirc ? `Each pass spends ${f1(d.ebct, 2)} s in the carbon, <b>${f1(cph, 1)} s per hour</b> in all (the tool aims for ${f1(cphNeed, 1)} s).` : `Each pass spends <b>${f1(d.ebct, 2)} s</b> in the carbon (the tool aims for 0.2 s).`}</p>
   ${achScale(achV, ach)}
   <details><summary>Why these numbers?</summary>
@@ -3355,7 +3417,7 @@ ${slow ? `<line x1="${x(0)}" y1="${y(p.pMax)}" x2="${x(p.qMax)}" y2="${y(0)}" st
     cards.push(`<div class="card"><h3>Fan <span class="verdict ${fanV}">${fanV === "ok" ? "✓ Comfortable" : fanV === "warn" ? "⚠ Working hard" : "✕ Choked"}</span></h3>
   <div class="big">${Math.round(100 * d.fanLoad)} <small>% of its free-air flow</small></div>
   <p>${fanV === "ok" ? `${fan[0].toUpperCase() + fan.slice(1)} runs at full speed and moves air easily through this filter.` : fanV === "warn" ? "The carbon is a lot for this fan; it moves air, but less than the estimate may suggest." : "The filter is too small or too tight for this fan: it would barely move air."}${$("fan").value === "auto" ? " " + pickWhy : ""}</p>
-  <details><summary>Why?</summary><p>Every filter resists the air. A fan pushing against little resistance moves close to its rated airflow; against a lot, it moves little and may stall. Fans work well above about 30–40 % of their free-air flow. Static-pressure fans cope better with thick filters than airflow fans.</p></details></div>`);
+  <details><summary>Why?</summary><p>Every filter resists the air. A fan pushing against little resistance moves close to its rated airflow; against a lot, it moves little and may stall. Fans work well above about 30–40 % of their free-air flow. Static-pressure fans cope better with thick filters than airflow fans.</p><p>${duct ? "An inline duct fan (mixed-flow) builds 200–500 Pa against the 10–35 Pa of a PC fan, so it pushes far more air through the same carbon. It is louder and needs mains power; the filter gets a round collar that the fan's spigot slides into." : "A bigger PC fan is not always better: a larger fan moves more air in the open but builds little more pressure, so through carbon it gains less than its rating suggests, and the filter gets wider to fit it. For much more air, an inline duct fan builds about ten times the pressure."}</p><p class="src">${cite("duct4", "duct6")}</p></details></div>`);
 
     const have = base.carbonKg;
     cards.push(`<div class="card"><h3>Charcoal <span class="verdict ${carbonV}">${carbonV === "ok" ? "✓ Good" : "⚠ Check"}</span></h3>
