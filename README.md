@@ -29,40 +29,36 @@ JavaScript and WebAssembly). It needs no server or internet connection.
 - The amount of carbon in litres and kg. You can set the carbon type
   (granular or pellets), granule size (4 mm by default) and bulk density.
 - Dimensions of every part, and STLs that print without supports.
-- **Printed wave lattice** (three parts, printed upright):
-  - **Outer grid**: a wave-lattice tube with a closed floor (the base) and a
-    ring that locates the inner grid.
-  - **Inner grid**: a wave-lattice tube that stands on the floor.
-  - **Lid** (below).
-- **Ready-made wire mesh** (four parts plus two pieces of mesh). Every part
-  has a flat face on the bed:
-  - **Base**: a floor with two slots, printed upright. The mesh tubes are
-    glued into it.
-  - **Outer lid**: a ring with the slot for the outer tube. It is glued on,
-    and printed upside down (top face on the bed). Its inner edge is a 45°
-    seat.
-  - **Inner lid**: a plate over the whole carbon ring with the slot for the
-    inner tube and the opening to the fan, printed upside down. Its 45° edge
-    drops into the outer lid's seat, which centres and seals it with gasket
-    tape. The tops of both lids are flush. It can stay unglued, so you can
-    refill the carbon.
-  - On both lids, the wall on the air side of the slot runs down the whole
-    closed band at the top. Air cannot reach the settling gap without passing
-    the carbon.
-  - **Fan holder**: a flat plate with square walls the fan slots into. The fan
-    rests on corner blocks 15 mm above the plate, so air spreads to the whole
-    fan, and the blocks have pilot holes for optional screws. A round fan
-    gets a collar instead. Four short pieces of 1.75 mm filament locate the
-    holder on the inner lid.
-  - **Mesh to cut**: the length and height of both pieces, including the
-    seam overlap, from the mesh opening, wire diameter and overlap you enter.
-    Only short parts are printed, so the filter can be taller than your
-    printer. The mesh height limit (your sheet or roll width) takes the
-    printer's place.
-- **Lid (printed grids)**: one part that closes the carbon ring and is
-  removable for refilling. Its two grooves take the grids' top rings, with a
-  foam gasket. On top it carries the fan frame (a plenum with four pilot holes
-  for M4 self-tapping screws) or a round collar.
+- **Walls**, one of:
+  - **Printed wave lattice** (printed upright):
+    - **Outer grid**: a wave-lattice tube with a closed floor (the base) and
+      a ring that locates the inner grid.
+    - **Inner grid**: a wave-lattice tube that stands on the floor.
+  - **Ready-made wire mesh**:
+    - **Base**: a floor with two slots, printed upright. The rolled mesh
+      tubes are glued into it.
+    - **Mesh to cut**: the length and height of both pieces, including the
+      seam overlap, from the mesh opening, wire diameter and overlap you
+      enter. Only short parts are printed, so the filter can be taller than
+      your printer. The mesh height limit (your sheet or roll width) takes
+      the printer's place.
+- **Lid**, three parts for both wall types. Every part has a flat face on
+  the bed and prints without supports:
+  - **Outer lid ring**: a slot over the top of the outer grid or mesh, printed
+    upside down (top face on the bed). Its inner edge is a 45° seat.
+  - **Inner lid ring**: a plate over the whole carbon ring with the slot for
+    the inner grid or mesh and the opening to the fan, printed upside down.
+    Its 45° edge drops into the outer ring's seat, which centres and seals it
+    with gasket tape. The tops of both rings are flush. It can stay unglued,
+    so you can refill the carbon.
+  - With mesh, the wall on the air side of each slot runs down the whole
+    closed band at the top, so air cannot reach the settling gap without
+    passing the carbon. Printed grids have that closed band themselves.
+  - **Fan holder**: a flat plate with square walls the fan slots into. The
+    fan rests on four small corner posts 15 mm above the plate, outside the
+    blades, so air reaches the whole fan. The posts have pilot holes for
+    optional M4 screws. A round fan gets a collar instead. Four short pieces
+    of 1.75 mm filament locate the holder on the inner lid ring.
 - **Download all** saves a .zip with the STLs, a design sheet (text: parts,
   mesh cut list, assembly steps) and the settings (JSON).
 
@@ -98,7 +94,9 @@ checked against it (same bed pressure drop and fan operating points).
   lid. Both grids stay closed at the top for the expected settling plus half
   the bed depth, so air cannot short-cut through the gap.
 - **Grid openings:** half the granule size by default (2 mm for 4 mm carbon).
-- **Mesh slots:** 8 mm deep. The lids' seat is 45° under a 1.2 mm vertical edge, with 0.3 mm clearance. Each is twice the mesh thickness wide (for the
+- **Lid rings:** the seat between them is 45° under a 1.2 mm vertical edge, with 0.3 mm clearance. Their slots are 4 mm deep
+  on printed grids and 8 mm on mesh.
+- **Mesh slots:** 8 mm deep, each twice the mesh thickness wide (for the
   seam overlap), plus 0.3 mm clearance on each side. The mesh is taken as twice
   the wire diameter thick.
 

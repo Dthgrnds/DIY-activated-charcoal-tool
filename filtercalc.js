@@ -131,7 +131,7 @@ export const FIXED = {
   minZone: 20,                // mm, smallest perforated height
   meshFloor: 3.0,             // mm, floor of the mesh base
   slotDepth: 8.0,             // mm, depth of the mesh slots (base and lids)
-  meshLid: 4.0,               // mm, plate of the mesh outer and inner lid (45° seat between them)
+  meshLid: 4.0,               // mm, plate of the outer and inner lid ring (45° seat between them)
   holderPlate: 4.0,           // mm, plate of the fan holder
   fanPocket: 12.0,            // mm, square walls the fan slots into, above the plenum
   pin: 2.0,                   // mm, holes for 1.75 mm filament pins (fan holder ↔ inner lid)
@@ -159,18 +159,18 @@ export const slotWidth = (p) => 2 * meshThickness(p) + 2 * FIXED.clearance;
 //  "rings" are the radial extent of those slot walls.
 export function walls(p, depth, inner) {
   const ri = inner / 2, ro = inner / 2 + depth, w = FIXED.lidWall, c = FIXED.clearance;
+  const rings = (outerSlot, innerSlot) => ({ outerSlot, innerSlot,
+    outerRing: [outerSlot[0] - w, outerSlot[1] + w], innerRing: [innerSlot[0] - w, innerSlot[1] + w] });
   if (!isMesh(p)) {
+    // the lid slots take the grids' closed top bands (inset by topInset)
     const wd = gridDepth(p);
-    const groove = (r) => [r - wd + FIXED.topInset - c, r - FIXED.topInset + c];
-    return { wd, rTube: ri - wd, outerR: ro + wd, outerGroove: groove(ro + wd), innerGroove: groove(ri) };
+    const slot = (r) => [r - wd + FIXED.topInset - c, r - FIXED.topInset + c];
+    const r = rings(slot(ro + wd), slot(ri));
+    return { wd, rTube: r.innerRing[0], outerR: ro + wd, ...r };
   }
   const t = meshThickness(p), sw = slotWidth(p);
-  const outerSlot = [ro - c, ro - c + sw], innerSlot = [ri + c - sw, ri + c];
-  const outerRing = [outerSlot[0] - w, outerSlot[1] + w], innerRing = [innerSlot[0] - w, innerSlot[1] + w];
-  return {
-    wd: t, rTube: innerRing[0], outerR: outerRing[1], outerSlot, innerSlot, outerRing, innerRing,
-    outerGroove: [outerRing[0] - c, outerRing[1] + c], innerGroove: [innerRing[0] - c, innerRing[1] + c],
-  };
+  const r = rings([ro - c, ro - c + sw], [ri + c - sw, ri + c]);
+  return { wd: t, rTube: r.innerRing[0], outerR: r.outerRing[1], ...r };
 }
 // Closed height under the perforated zone: grid bottom band, or mesh floor + slot.
 const bottomBlock = (p) => (isMesh(p) ? FIXED.meshFloor + FIXED.slotDepth : FIXED.bottomSolid);
@@ -257,10 +257,9 @@ function meshInfo(p, depth, inner, meshH, wl) {
   };
 }
 
-// Fan holder on the mesh lids. Square fan: plate, a plenum frame (square
-// minus a circle, so air spreads to the whole fan; its corner blocks carry
-// the fan and the pilot holes) and square walls the fan slots into. Round fan:
-// plate and collar. Four filament pins on the diagonals locate it on the
+// Fan holder on the lid rings. Square fan: plate and square walls the fan
+// slots into; it rests on corner posts so air spreads to the whole fan.
+// Round fan: plate and collar. Four filament pins on the diagonals locate it on the
 // inner lid; the opening is no larger than the inner lid's.
 export function fanHolder(p, wl) {
   const c = FIXED.clearance, w = FIXED.lidWall, round = p.fanShape === "round";
@@ -272,8 +271,11 @@ export function fanHolder(p, wl) {
     return { round, bore, holeR: Math.min(bore, collarR), pinR, collarR, plateR, width: 2 * plateR,
       height: FIXED.holderPlate + FIXED.collar };
   }
+  // Square inside walls the whole height. The fan rests on four square
+  // corner posts (pilot hole in each), outside the blades, plenum-high.
   const pocket = p.fanSize + 2 * c, side = pocket + 2 * w;
-  return { round, bore, holeR: Math.min(bore, p.fanSize / 2 - 2), pinR, pocket, side, width: side,
+  const postIn = Math.min(p.holeSpacing / 2 - 4.5, pocket / 2 - 6);
+  return { round, bore, holeR: Math.min(bore, p.fanSize / 2 - 2), pinR, pocket, side, postIn, width: side,
     height: FIXED.holderPlate + FIXED.plenum + FIXED.fanPocket };
 }
 
@@ -284,19 +286,19 @@ export function evaluate(p, depth, inner, hZone) {
   const loss = losses(p, depth, inner, hZone, q);
   const band = topBand(p, depth, hZone);
   const wl = walls(p, depth, inner), wd = wl.wd, mesh = isMesh(p);
-  const meshH = FIXED.slotDepth + hZone + band;                    // mesh tubes, floor to ring ceiling
-  // top of the walls the lid sits on: grids, or the mesh top rings
+  const meshH = FIXED.slotDepth + hZone + band;                    // mesh tubes, floor to lid
   // top of the grids, or of the mesh lids (flush with each other)
   const height = mesh ? FIXED.meshFloor + meshH + FIXED.meshLid : FIXED.bottomSolid + hZone + band;
+  const lidTop = mesh ? height : height + FIXED.meshLid;            // lid rings sit on the walls
   const outerOD = 2 * wl.outerR;
-  const { outerGroove, innerGroove } = wl;
-  const plateR = outerGroove[1] + FIXED.lidWall;
   const round = p.fanShape === "round";
   const collarR = p.fanSize / 2 + FIXED.clearance;
-  const holder = mesh ? fanHolder(p, wl) : null;
-  const lidX = mesh ? Math.max(outerOD, holder.width)
-    : round ? 2 * Math.max(plateR, collarR + FIXED.lidWall) : Math.max(2 * plateR, p.fanSize);
-  const lidZ = mesh ? holder.height : FIXED.plate + (round ? FIXED.collar : FIXED.plenum);
+  const holder = fanHolder(p, wl);
+  // lid rings: slot depth, and how far the air-side wall reaches down
+  const lidSlot = mesh ? FIXED.slotDepth : FIXED.groove;
+  const lidAir = mesh ? band : lidSlot;                             // grids have their own closed band
+  const lidX = Math.max(2 * wl.outerRing[1], holder.width);
+  const lidZ = holder.height;
   // carbon fills from the floor to the top of the grids or rings
   const fillH = mesh ? meshH : height - FIXED.floor;
   const fillVolume = Math.PI * ((inner / 2 + depth) ** 2 - (inner / 2) ** 2) * fillH * 1e-6;   // L
@@ -313,12 +315,12 @@ export function evaluate(p, depth, inner, hZone) {
     topBand: band, height, wallDepth: wd, gap: mesh ? p.meshAperture : gridGap(p),
     outerOD, outerBedD: inner + 2 * depth, innerID: 2 * wl.rTube, walls: wl, wall: mesh ? "mesh" : "lattice",
     mesh: mesh ? meshInfo(p, depth, inner, meshH, wl) : null,
-    outerGroove, innerGroove, plateR, collarR,
-    lidX, lidZ, holder,
-    assemblyHeight: mesh ? height + holder.height : height + FIXED.plate - FIXED.groove + (round ? FIXED.collar : FIXED.plenum),
+    collarR, lidX, lidZ, holder, lidTop, lidSlot, lidAir,
+    innerLidD: 2 * (wl.outerRing[0] + FIXED.meshLid - FIXED.seatLand - FIXED.clearance),
+    assemblyHeight: lidTop + holder.height,
     fits: {
       x: Math.max(outerOD, lidX) <= Math.min(p.printerX, p.printerY),
-      z: mesh ? Math.max(FIXED.meshLid + band, holder.height) <= p.printerZ : height <= p.printerZ,
+      z: Math.max(FIXED.meshLid + lidAir, holder.height, mesh ? 0 : height) <= p.printerZ,
       mesh: !mesh || meshH <= p.meshMaxHeight,
     },
     particle: c.particle / MM,

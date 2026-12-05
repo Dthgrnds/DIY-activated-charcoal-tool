@@ -18,11 +18,10 @@ const cases = {
 };
 const F = C.FIXED;
 function expected(d) {
-  if (d.wall !== "mesh") return { outer: [d.outerOD, d.height], inner: [d.inner, d.height - F.floor], lid: [d.lidX, d.lidZ] };
-  const m = d.mesh;
-  const T = F.meshLid, oR0 = m.outerRing[0];
-  return { base: [2 * m.outerRing[1], F.meshFloor + F.slotDepth], outerLid: [2 * m.outerRing[1], T + d.topBand],
-    innerLid: [2 * (oR0 + T - F.seatLand - F.clearance), T + d.topBand], fanHolder: [d.holder.width, d.holder.height] };
+  const w = d.walls, ringH = F.meshLid + d.lidAir;
+  const lids = { outerLid: [2 * w.outerRing[1], ringH], innerLid: [d.innerLidD, ringH], fanHolder: [d.holder.width, d.holder.height] };
+  if (d.wall !== "mesh") return { outer: [d.outerOD, d.height], inner: [d.inner, d.height - F.floor], ...lids };
+  return { base: [2 * w.outerRing[1], F.meshFloor + F.slotDepth], ...lids };
 }
 let bad = 0;
 for (const [name, p] of Object.entries(cases)) {
