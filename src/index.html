@@ -400,7 +400,7 @@ window.__loaded = {};
     const room = mode() === "room", round = $("fanPreset").value === "round", mesh = $("wall").value === "mesh";
     $("meshSet").hidden = !mesh; $("latticeSet").hidden = mesh;
     $("walltip").textContent = mesh
-      ? "Cut two pieces of mesh, roll them into tubes and glue them into printed slots: a base, a top ring on each tube and the lid. Only the short parts are printed, so the filter can be taller than your printer."
+      ? "Cut two pieces of mesh, roll them into tubes and glue them into printed slots: a base, an outer and an inner lid, and a fan holder on top. Only the short parts are printed, so the filter can be taller than your printer."
       : "Both walls are printed as wave-lattice grids that hold the carbon back. Their height is limited by your printer.";
     $("fanset").hidden = room;
     $("roomOpt").hidden = room;
@@ -478,9 +478,9 @@ window.__loaded = {};
     const F = C.FIXED, m = d.mesh;
     const rows = m ? [
       ["Base", `Ø ${fmt(d.outerOD)} × ${fmt(F.meshFloor + F.slotDepth, 0)}`, g("base")],
-      ["Outer top ring", `Ø ${fmt(2 * m.outerRing[1])} × ${fmt(F.ringCeiling + d.topBand, 0)}`, g("outerRing")],
-      ["Inner top ring", `Ø ${fmt(2 * m.innerRing[1])} × ${fmt(F.ringCeiling + d.topBand, 0)}`, g("innerRing")],
-      ["Lid with fan frame", `${fmt(d.lidX)} × ${fmt(d.lidZ, 0)} tall`, g("lid")],
+      ["Outer lid", `Ø ${fmt(2 * m.outerRing[1])} × ${fmt(F.meshLid + d.topBand, 0)}`, g("outerLid")],
+      ["Inner lid", `Ø ${fmt(2 * (m.outerRing[0] + F.meshLid - F.seatLand - F.clearance))} × ${fmt(F.meshLid + d.topBand, 0)}`, g("innerLid")],
+      ["Fan holder", `${d.holder.round ? "Ø " : ""}${fmt(d.holder.width)} × ${fmt(d.holder.height, 0)} tall`, g("fanHolder")],
       ["Outer mesh, cut", `${fmt(m.outer.length, 0)} × ${fmt(m.height, 0)}`, `rolls to Ø ${fmt(m.outer.diameter)}`],
       ["Inner mesh, cut", `${fmt(m.inner.length, 0)} × ${fmt(m.height, 0)}`, `rolls to Ø ${fmt(m.inner.diameter)}`],
       ["Mesh slots", `${fmt(m.slotWidth, 1)} wide`, `${fmt(m.slotDepth, 0)} deep`],
@@ -499,7 +499,7 @@ window.__loaded = {};
       ["Assembled height", `${fmt(d.assemblyHeight, 0)}`, "without fan"],
     );
     $("dims").querySelector("tbody").innerHTML = rows.map((r) => `<tr><td>${r[0]}</td><td>${r[1]}</td><td>${r[2]}</td></tr>`).join("")
-      + `<tr><td colspan="3" style="text-align:left;color:var(--muted);font-family:var(--font-body);font-size:12px;border:0">mm; weights in PETG once the parts are built${m ? "; mesh pieces include the seam overlap" : ""}</td></tr>`;
+      + `<tr><td colspan="3" style="text-align:left;color:var(--muted);font-family:var(--font-body);font-size:12px;border:0;white-space:normal">mm; weights in PETG once the parts are built${m ? "; mesh pieces include the seam overlap" : ""}</td></tr>`;
     const l = d.loss;
     $("loss").querySelector("tbody").innerHTML = [["Carbon bed", l.bed], [d.mesh ? "Mesh" : "Grids", l.grids], ["Into the fan", l.inlet], ...(l.duct > 0 ? [["Duct", l.duct]] : []), ["Total at working point", l.total]]
       .map(([k, v]) => `<tr><td>${k}</td><td>${pTxt(v)}</td></tr>`).join("");
@@ -598,7 +598,7 @@ window.__loaded = {};
     const mat = (c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.55, metalness: 0, side: THREE.DoubleSide, clippingPlanes: [clip] });
     const meshMat = new THREE.MeshStandardMaterial({ color: 0x9aa3a8, roughness: 0.4, metalness: 0.5, transparent: true, opacity: 0.35, side: THREE.DoubleSide, clippingPlanes: [clip], depthWrite: false });
     view = { renderer, scene, camera, controls, clip, meshMat, tubes: [], meshes: {}, framed: "",
-      mats: { outer: mat(0xd9772e), inner: mat(0xe8b04a), base: mat(0xd9772e), outerRing: mat(0xe0913f), innerRing: mat(0xe8b04a), lid: mat(0x8a9a95) } };
+      mats: { outer: mat(0xd9772e), inner: mat(0xe8b04a), lid: mat(0x8a9a95), base: mat(0xd9772e), outerLid: mat(0xe0913f), innerLid: mat(0xe8b04a), fanHolder: mat(0x8a9a95) } };
     const resize = () => { const w = host.clientWidth, h = host.clientHeight; if (w && h) { renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); } };
     new ResizeObserver(resize).observe(host); resize();
     (function loop() { controls.update(); renderer.render(scene, camera); requestAnimationFrame(loop); })();
@@ -673,11 +673,11 @@ window.__loaded = {};
   // part buttons and 3D legend follow the wall type
   let partKeys = "";
   function partUI(d) {
-    const keys = d.mesh ? ["base", "outerRing", "innerRing", "lid"] : ["outer", "inner", "lid"];
+    const keys = d.mesh ? ["base", "outerLid", "innerLid", "fanHolder"] : ["outer", "inner", "lid"];
     if (keys.join() === partKeys) return;
     partKeys = keys.join();
     $("saveParts").innerHTML = keys.map((k) => `<button type="button" data-part="${k}" disabled>${FP.PART_LABELS[k]} STL</button>`).join("");
-    const col = { outer: "#d9772e", inner: "#e8b04a", base: "#d9772e", outerRing: "#e0913f", innerRing: "#e8b04a", lid: "#8a9a95" };
+    const col = { outer: "#d9772e", inner: "#e8b04a", lid: "#8a9a95", base: "#d9772e", outerLid: "#e0913f", innerLid: "#e8b04a", fanHolder: "#8a9a95" };
     $("legend3d").innerHTML = keys.map((k) => `<span><i style="background:${col[k]}"></i>${FP.PART_LABELS[k]}</span>`).join("") + (d.mesh ? `<span><i style="background:#9aa3a8;opacity:.6"></i>Mesh</span>` : "");
     if (view) for (const k of Object.keys(view.meshes)) if (!keys.includes(k)) { view.scene.remove(view.meshes[k]); view.meshes[k].geometry.dispose(); delete view.meshes[k]; }
   }
@@ -699,7 +699,7 @@ window.__loaded = {};
     partUI(d);
     heroFigs(q, d); dimsTable(q, d, null); chart(q, d);
     $("howto").textContent = d.mesh
-      ? "Print the base and the lid as shown, and both top rings upside down (closed side on the bed); no supports. Glue the rolled mesh tubes into the base, push a top ring onto each tube and glue it, fill the carbon, put foam gasket tape into both grooves under the lid and press the lid on. The fan pulls air out through the lid."
+      ? "Every part has a flat face on the bed, no supports: the base and fan holder upright, both lids upside down (top face on the bed). Glue the rolled mesh tubes into the base and the outer lid onto the outer tube, fill the carbon, push the inner lid onto the inner tube into the outer lid's seat, pin the fan holder on with four pieces of 1.75 mm filament and slot the fan in. The fan pulls the air through."
       : "Print every part upright as shown, no supports. Fill the carbon between the grids up to their top, put a strip of foam gasket tape into both grooves under the lid, and press the lid on. The fan pulls air out through the lid.";
     notes(d.notes.length ? d.notes : [["ok", "Meets the contact time and fan working point, and fits your printer."]]);
     $("assume").textContent = `Sized with typical values for ${C.CARBON_TYPES[q.carbonType].label.toLowerCase()} carbon (void fraction ${C.CARBON_TYPES[q.carbonType].voidFraction}, shape factor ${C.CARBON_TYPES[q.carbonType].sphericity}), air at 20 °C and a straight-line fan curve, which is optimistic by about 10–20 % near the working point. Carbon mass is for filling to the top of the walls, before settling.${d.mesh ? ` Mesh resistance from its open area (${Math.round(100 * d.mesh.open)} %).` : ""}`;
@@ -797,13 +797,17 @@ window.__loaded = {};
     const F = C.FIXED, m = d.mesh;
     if (m) {
       L.push(`  Base            Ø${f(d.outerOD)} × ${f(F.meshFloor + F.slotDepth, 0)}, floor ${F.meshFloor}, two slots ${f(m.slotWidth)} wide × ${F.slotDepth} deep. Print upright.${g("base")}`);
-      L.push(`  Outer top ring  Ø${f(2 * m.outerRing[1])} × ${f(F.ringCeiling + d.topBand, 0)}. Print upside down (closed side on the bed).${g("outerRing")}`);
-      L.push(`  Inner top ring  Ø${f(2 * m.innerRing[1])} × ${f(F.ringCeiling + d.topBand, 0)}. Print upside down (closed side on the bed).${g("innerRing")}`);
+      const iD = 2 * (m.outerRing[0] + F.meshLid - F.seatLand - F.clearance);
+      L.push(`  Outer lid       Ø${f(2 * m.outerRing[1])} × ${f(F.meshLid + d.topBand, 0)}, slot for the outer tube, 45° seat for the inner lid. Print upside down (top face on the bed).${g("outerLid")}`);
+      L.push(`  Inner lid       Ø${f(iD)} × ${f(F.meshLid + d.topBand, 0)}, slot for the inner tube, opening Ø${f(2 * d.holder.bore)}. Print upside down (top face on the bed).${g("innerLid")}`);
+      L.push(d.holder.round
+        ? `  Fan holder      Ø${f(d.holder.width)} × ${f(d.holder.height, 0)}, collar for a Ø${p.fanSize} mm spigot. Print upright.${g("fanHolder")}`
+        : `  Fan holder      ${f(d.holder.width)} × ${f(d.holder.width)} × ${f(d.holder.height, 0)}, the fan slots into a ${f(d.holder.pocket)} mm square pocket ${F.fanPocket} deep, on corner blocks ${F.plenum} mm above the plate; pilot holes Ø${F.pilotHole} for M4 self-tapping screws. Print upright.${g("fanHolder")}`);
     } else {
       L.push(`  Outer grid  Ø${f(d.outerOD)} × ${f(d.height, 0)}, floor ${F.floor}, socket ring for the inner grid${g("outer")}`);
       L.push(`  Inner grid  Ø${f(d.inner)} × ${f(d.height - F.floor, 0)}, inside Ø${f(d.innerID)}${g("inner")}`);
     }
-    L.push(`  Lid         ${f(d.lidX)} wide × ${f(d.lidZ, 0)} tall, grooves ${F.groove} deep${p.fanShape === "round" ? "" : `, pilot holes Ø${F.pilotHole} for M4 self-tapping screws`}. Print upright.${g("lid")}`);
+    if (!m) L.push(`  Lid         ${f(d.lidX)} wide × ${f(d.lidZ, 0)} tall, grooves ${F.groove} deep${p.fanShape === "round" ? "" : `, pilot holes Ø${F.pilotHole} for M4 self-tapping screws`}. Print upright.${g("lid")}`);
     L.push(`  Carbon bed  Ø${f(d.outerBedD, 0)} / Ø${f(d.inner, 0)}, depth ${f(d.depth, 0)}, perforated height ${f(d.hZone, 0)}, closed band at the top ${d.topBand}`);
     if (m) {
       L.push("", `MESH TO CUT (${p.meshAperture} mm openings, ${p.meshWire} mm wire, ${Math.round(100 * m.open)} % open)`);
@@ -816,12 +820,15 @@ window.__loaded = {};
     if (m) {
       L.push("  1. Roll each mesh piece into a tube with the overlap and close the seam: glue (epoxy or silicone), or stitch it with thin wire.");
       L.push("  2. Glue both tubes into the slots of the base (epoxy or silicone; fill the slot about half with glue first).");
-      L.push("  3. Glue the outer top ring onto the outer tube and the inner top ring onto the inner tube, tall wall on the air side");
-      L.push("     (outside of the outer tube, inside of the inner tube). Seal the lower edge of each tall wall to the mesh with a bead of silicone,");
-      L.push("     so air cannot creep up between wall and mesh.");
-      L.push("  4. Fill carbon between the tubes up to the top rings; tap the side to settle it, and top it up.");
-      L.push("  5. Put foam gasket tape into both grooves under the lid and press the lid on.");
-      L.push("  6. Screw the fan onto the lid so it blows away from the filter (pulls air through it).", "");
+      L.push("  3. Glue the outer lid onto the outer tube. Its tall wall goes outside the tube; seal its lower edge to the mesh with a");
+      L.push("     bead of silicone, so air cannot creep up between wall and mesh.");
+      L.push("  4. Fill carbon between the tubes up to the top of the inner tube; tap the side to settle it, and top it up.");
+      L.push("  5. Put a strip of thin foam gasket tape on the 45° seat of the outer lid. Push the inner lid onto the inner tube and down");
+      L.push("     into the seat; its tall wall goes inside the tube (seal its lower edge with silicone too). Leave the inner lid unglued");
+      L.push("     to be able to refill the carbon.");
+      L.push("  6. Push four 5 mm pieces of 1.75 mm filament into the holes on the inner lid, put a ring of foam gasket tape around the");
+      L.push("     opening and set the fan holder on the pins.");
+      L.push(d.holder.round ? "  7. Push the fan's or duct's spigot into the collar; it pulls air out of the filter." : "  7. Slot the fan in so it blows away from the filter (pulls air through it); screw it to the corner blocks if it is loose.", "");
     } else {
       L.push("  1. Put the inner grid into the ring on the outer grid's floor (a bead of silicone seals it).");
       L.push("  2. Fill carbon between the grids to the top; tap the side to settle it, and top it up.");
@@ -836,7 +843,7 @@ window.__loaded = {};
     const p = current.params, d = current.design;
     const base = `carbon_filter_${p.fanShape === "round" ? "round" : ""}${p.fanSize}mm${d.mesh ? "_mesh" : ""}`;
     const stl = (k) => new Uint8Array(WT.toSTL(current.parts[k].mesh));
-    const names = { outer: "outer_grid", inner: "inner_grid", base: "base", outerRing: "outer_top_ring", innerRing: "inner_top_ring", lid: "lid" };
+    const names = { outer: "outer_grid", inner: "inner_grid", lid: "lid", base: "base", outerLid: "outer_lid", innerLid: "inner_lid", fanHolder: "fan_holder" };
     const dl = await downloadsReady;
     try {
       let blob, filename;

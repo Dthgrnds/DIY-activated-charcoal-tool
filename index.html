@@ -1696,8 +1696,13 @@ const FIXED = {
   depthStep: 5,               // mm, auto bed depth step when the filter is too tall
   minZone: 20,                // mm, smallest perforated height
   meshFloor: 3.0,             // mm, floor of the mesh base
-  slotDepth: 8.0,             // mm, depth of the mesh slots (base and top rings)
-  ringCeiling: 2.0,           // mm, closed top of a mesh top ring
+  slotDepth: 8.0,             // mm, depth of the mesh slots (base and lids)
+  meshLid: 4.0,               // mm, plate of the mesh outer and inner lid (45° seat between them)
+  holderPlate: 4.0,           // mm, plate of the fan holder
+  fanPocket: 12.0,            // mm, square walls the fan slots into, above the plenum
+  pin: 2.0,                   // mm, holes for 1.75 mm filament pins (fan holder ↔ inner lid)
+  pinDepth: 2.5,              // mm, in each part
+  seatLand: 1.2,              // mm, vertical edge above the 45° seat between the mesh lids
 };
 
 const MM = 1e-3;
@@ -1716,8 +1721,8 @@ const slotWidth = (p) => 2 * meshThickness(p) + 2 * FIXED.clearance;
 // Radial layout of the walls around the carbon bed (mm, radii). The bed runs
 // from inner/2 to inner/2 + depth.
 //  lattice: grids of depth wd outside the bed; the lid grooves fit their top rings.
-//  mesh: each mesh stands in a slot (base and top ring) between two printed
-//  walls; the lid grooves fit the top rings.
+//  mesh: each mesh stands in a slot (base and lid) between two printed walls;
+//  "rings" are the radial extent of those slot walls.
 function walls(p, depth, inner) {
   const ri = inner / 2, ro = inner / 2 + depth, w = FIXED.lidWall, c = FIXED.clearance;
   if (!isMesh(p)) {
@@ -1818,6 +1823,26 @@ function meshInfo(p, depth, inner, meshH, wl) {
   };
 }
 
+// Fan holder on the mesh lids. Square fan: plate, a plenum frame (square
+// minus a circle, so air spreads to the whole fan; its corner blocks carry
+// the fan and the pilot holes) and square walls the fan slots into. Round fan:
+// plate and collar. Four filament pins on the diagonals locate it on the
+// inner lid; the opening is no larger than the inner lid's.
+function fanHolder(p, wl) {
+  const c = FIXED.clearance, w = FIXED.lidWall, round = p.fanShape === "round";
+  const bore = wl.innerRing[0];
+  const pinR = wl.innerRing[1] + 3;                                  // over the carbon, in solid plate
+  if (round) {
+    const collarR = p.fanSize / 2 + c;
+    const plateR = Math.max(collarR + w, pinR + FIXED.pin / 2 + 2);
+    return { round, bore, holeR: Math.min(bore, collarR), pinR, collarR, plateR, width: 2 * plateR,
+      height: FIXED.holderPlate + FIXED.collar };
+  }
+  const pocket = p.fanSize + 2 * c, side = pocket + 2 * w;
+  return { round, bore, holeR: Math.min(bore, p.fanSize / 2 - 2), pinR, pocket, side, width: side,
+    height: FIXED.holderPlate + FIXED.plenum + FIXED.fanPocket };
+}
+
 // Everything about one filter: fan, bed depth, inner diameter, zone height.
 function evaluate(p, depth, inner, hZone) {
   const q = operatingPoint(p, depth, inner, hZone);
@@ -1827,16 +1852,19 @@ function evaluate(p, depth, inner, hZone) {
   const wl = walls(p, depth, inner), wd = wl.wd, mesh = isMesh(p);
   const meshH = FIXED.slotDepth + hZone + band;                    // mesh tubes, floor to ring ceiling
   // top of the walls the lid sits on: grids, or the mesh top rings
-  const height = mesh ? FIXED.meshFloor + meshH + FIXED.ringCeiling : FIXED.bottomSolid + hZone + band;
+  // top of the grids, or of the mesh lids (flush with each other)
+  const height = mesh ? FIXED.meshFloor + meshH + FIXED.meshLid : FIXED.bottomSolid + hZone + band;
   const outerOD = 2 * wl.outerR;
   const { outerGroove, innerGroove } = wl;
   const plateR = outerGroove[1] + FIXED.lidWall;
   const round = p.fanShape === "round";
   const collarR = p.fanSize / 2 + FIXED.clearance;
-  const lidX = round ? 2 * Math.max(plateR, collarR + FIXED.lidWall) : Math.max(2 * plateR, p.fanSize);
-  const lidZ = FIXED.plate + (round ? FIXED.collar : FIXED.plenum);
+  const holder = mesh ? fanHolder(p, wl) : null;
+  const lidX = mesh ? Math.max(outerOD, holder.width)
+    : round ? 2 * Math.max(plateR, collarR + FIXED.lidWall) : Math.max(2 * plateR, p.fanSize);
+  const lidZ = mesh ? holder.height : FIXED.plate + (round ? FIXED.collar : FIXED.plenum);
   // carbon fills from the floor to the top of the grids or rings
-  const fillH = height - (mesh ? FIXED.meshFloor : FIXED.floor);
+  const fillH = mesh ? meshH : height - FIXED.floor;
   const fillVolume = Math.PI * ((inner / 2 + depth) ** 2 - (inner / 2) ** 2) * fillH * 1e-6;   // L
   const c = carbonProps(p);
   return {
@@ -1852,11 +1880,11 @@ function evaluate(p, depth, inner, hZone) {
     outerOD, outerBedD: inner + 2 * depth, innerID: 2 * wl.rTube, walls: wl, wall: mesh ? "mesh" : "lattice",
     mesh: mesh ? meshInfo(p, depth, inner, meshH, wl) : null,
     outerGroove, innerGroove, plateR, collarR,
-    lidX, lidZ,
-    assemblyHeight: height + FIXED.plate - FIXED.groove + (round ? FIXED.collar : FIXED.plenum),
+    lidX, lidZ, holder,
+    assemblyHeight: mesh ? height + holder.height : height + FIXED.plate - FIXED.groove + (round ? FIXED.collar : FIXED.plenum),
     fits: {
       x: Math.max(outerOD, lidX) <= Math.min(p.printerX, p.printerY),
-      z: mesh ? FIXED.ringCeiling + band <= p.printerZ : height <= p.printerZ,
+      z: mesh ? Math.max(FIXED.meshLid + band, holder.height) <= p.printerZ : height <= p.printerZ,
       mesh: !mesh || meshH <= p.meshMaxHeight,
     },
     particle: c.particle / MM,
@@ -1954,7 +1982,7 @@ function advice(p, d) {
   return n;
 }
 
-return {FLOW_UNITS, PRESSURE_UNITS, VOLUME_UNITS, CARBON_TYPES, FAN_SIZES, FAN_PRESETS, presetFan, TARGETS, DEFAULTS, FIXED, gridDepth, gridGap, autoDepth, isMesh, meshThickness, meshOpen, slotWidth, walls, autoInner, carbonProps, losses, fanPressure, operatingPoint, topBand, evaluate, design, roomOptions};
+return {FLOW_UNITS, PRESSURE_UNITS, VOLUME_UNITS, CARBON_TYPES, FAN_SIZES, FAN_PRESETS, presetFan, TARGETS, DEFAULTS, FIXED, gridDepth, gridGap, autoDepth, isMesh, meshThickness, meshOpen, slotWidth, walls, autoInner, carbonProps, losses, fanPressure, operatingPoint, topBand, fanHolder, evaluate, design, roomOptions};
 })();
 </script>
 <script>window.__loaded.filtercalc = typeof window.FilterCalc === "object";</script>
@@ -1971,15 +1999,22 @@ return {FLOW_UNITS, PRESSURE_UNITS, VOLUME_UNITS, CARBON_TYPES, FAN_SIZES, FAN_P
 // Ready-made wire mesh ("mesh"), four parts; the mesh is cut, rolled into two
 // tubes and glued into slots:
 //  - Base: floor with two slots, one per mesh tube.
-//  - Outer and inner top ring: one slot each, pushed onto the top of each
-//    mesh tube separately (easy to place). The wall on the air side runs down
-//    the whole closed band, so air cannot reach the settling gap under the lid
-//    without passing the carbon. Printed upside down: a slot that opens
+//  - Outer lid: a ring with one slot, glued onto the top of the outer tube.
+//    Its inner edge is a 45° conical seat.
+//  - Inner lid: a plate over the whole carbon ring with the slot for the
+//    inner tube and the opening to the fan. Its 45° outer edge drops into the
+//    outer lid's seat, which centres and seals it (gasket tape); the tops of
+//    both lids are flush.
+//    On both lids the wall on the air side of the slot runs down the whole
+//    closed band, so air cannot reach the settling gap without passing the
+//    carbon. Both print upside down, top face on the bed: a slot that opens
 //    downwards cannot be printed the right way up without supports.
-//  - Lid (below).
+//  - Fan holder: flat plate, plenum frame and square walls the fan slots
+//    into (or a round collar); four 1.75 mm filament pins locate it on the
+//    inner lid.
 //
-// Lid: a plate that closes the carbon ring. Two grooves underneath take the
-// top of both grids or both top rings (with a gasket), a hole leads into the
+// Lattice lid: a plate that closes the carbon ring. Two grooves underneath take the
+// top rings of both grids (with a gasket), a hole leads into the
 // inner tube, and on top sits a square fan frame (plenum with four pilot
 // holes) or a round collar for a duct or inline fan.
 //
@@ -1992,7 +2027,7 @@ const { FIXED } = window.FilterCalc;
 const TAU = 2 * Math.PI;
 
 const PART_LABELS = {
-  outer: "Outer grid", inner: "Inner grid", base: "Base", outerRing: "Outer top ring", innerRing: "Inner top ring", lid: "Lid",
+  outer: "Outer grid", inner: "Inner grid", lid: "Lid", base: "Base", outerLid: "Outer lid", innerLid: "Inner lid", fanHolder: "Fan holder",
 };
 
 function gridParams(p, d, which) {
@@ -2010,7 +2045,7 @@ function gridParams(p, d, which) {
 function placement(p, d) {
   const lid = { z: d.height - FIXED.groove, flip: false };
   if (d.wall !== "mesh") return { outer: { z: 0, flip: false }, inner: { z: FIXED.floor, flip: false }, lid };
-  return { base: { z: 0, flip: false }, outerRing: { z: d.height, flip: true }, innerRing: { z: d.height, flip: true }, lid };
+  return { base: { z: 0, flip: false }, outerLid: { z: d.height, flip: true }, innerLid: { z: d.height, flip: true }, fanHolder: { z: d.height, flip: false } };
 }
 
 function buildParts(wasm, wt, p, d) {
@@ -2022,8 +2057,12 @@ function buildParts(wasm, wt, p, d) {
   const annulus = (ri, ro) => keep(circle(ro).subtract(circle(ri)));
   const lift = (m, z) => keep(keep(m).translate([0, 0, z]));
   // solid of revolution from [r0, r1, z0, z1] rectangles of the profile
-  const revolve = (rects, rMax) => {
-    const cs = keep(CrossSection.union(rects.map(([r0, r1, z0, z1]) => keep(CrossSection.square([r1 - r0, z1 - z0]).translate([r0, z0])))));
+  // ... and polygons [[r, z], ...] (for the 45° seats)
+  const revolve = (rects, rMax, polys = []) => {
+    const cs = keep(CrossSection.union([
+      ...rects.map(([r0, r1, z0, z1]) => keep(CrossSection.square([r1 - r0, z1 - z0]).translate([r0, z0]))),
+      ...polys.map((pts) => keep(new CrossSection([pts]))),
+    ]));
     return Manifold.revolve(cs, seg(rMax));
   };
   const out = {};
@@ -2038,26 +2077,61 @@ function buildParts(wasm, wt, p, d) {
     outerG.tube.delete();
     out.inner = { mesh: innerG.tube, lattice: innerG.stats };
   } else {
-    // ---- mesh: base and top rings ----
-    const m = d.mesh, F = FIXED.meshFloor, s = FIXED.slotDepth, C = FIXED.ringCeiling, band = d.topBand;
+    // ---- mesh: base, outer and inner lid, fan holder ----
+    const m = d.mesh, F = FIXED.meshFloor, s = FIXED.slotDepth, band = d.topBand;
     const [oa, ob] = m.outerSlot, [ia, ib] = m.innerSlot, [oR0, oR1] = m.outerRing, [iR0, iR1] = m.innerRing;
     out.base = { mesh: revolve([
       [0, oR1, 0, F],                                         // floor
       [oR0, oa, F - 0.01, F + s], [ob, oR1, F - 0.01, F + s], // outer slot walls
       [iR0, ia, F - 0.01, F + s], [ib, iR1, F - 0.01, F + s], // inner slot walls
     ], oR1) };
-    // print orientation: ceiling on the bed, walls up. Tall wall on the air side.
-    out.outerRing = { mesh: revolve([
-      [oR0, oR1, 0, C],
-      [oR0, oa, C - 0.01, C + s],                             // carbon side: slot depth
-      [ob, oR1, C - 0.01, C + band],                          // air side: whole closed band
-    ], oR1) };
-    out.innerRing = { mesh: revolve([
-      [iR0, iR1, 0, C],
-      [iR0, ia, C - 0.01, C + band],                          // air side (inside): whole closed band
-      [ib, iR1, C - 0.01, C + s],                             // carbon side: slot depth
-    ], iR1) };
+    // Lids in print orientation: top face on the bed (z = 0), walls up.
+    // The seat: below a vertical land L at the top face (no knife edge), the
+    // outer lid's opening narrows at 45° to oR0 at its underside; the inner
+    // lid's edge follows it, c smaller.
+    const T = FIXED.meshLid, c = FIXED.clearance, h = d.holder, L = FIXED.seatLand, rTop = oR0 + T - L;
+    const pinHoles = (m) => {
+      const cut = [];
+      for (let k = 0; k < 4; k++) {
+        const a = Math.PI / 4 + (k * Math.PI) / 2;
+        cut.push(lift(circle(FIXED.pin / 2).extrude(FIXED.pinDepth + 0.01), -0.01).translate([h.pinR * Math.cos(a), h.pinR * Math.sin(a), 0]));
+      }
+      cut.forEach(keep);
+      return m.subtract(keep(Manifold.union(cut)));
+    };
+    out.outerLid = { mesh: revolve([
+      [oR0, oa, T, T + s],                                    // carbon side: slot depth
+      [ob, oR1, T, T + band],                                 // air side: whole closed band
+    ], oR1, [[[rTop, 0], [oR1, 0], [oR1, T], [oR0, T], [rTop, L]]]) };
+    const innerLid = keep(revolve([
+      [iR0, ia, T, T + band],                                 // air side (inside): whole closed band
+      [ib, iR1, T, T + s],                                    // carbon side: slot depth
+    ], rTop, [[[iR0, 0], [rTop - c, 0], [rTop - c, L], [oR0 - c, T], [iR0, T]]]));
+    out.innerLid = { mesh: pinHoles(innerLid) };
+
+    // fan holder, upright: plate on the bed
+    const P = FIXED.holderPlate;
+    const parts = [];
+    if (h.round) {
+      parts.push(keep(keep(circle(h.plateR).subtract(circle(h.holeR))).extrude(P)));
+      parts.push(lift(annulus(h.collarR, h.collarR + FIXED.lidWall).extrude(FIXED.collar), P - 0.01));
+    } else {
+      const sq = (a) => keep(CrossSection.square([a, a], true));
+      parts.push(keep(keep(sq(h.side).subtract(circle(h.holeR))).extrude(P)));
+      parts.push(lift(keep(sq(h.side).subtract(circle(p.fanSize / 2 - 2))).extrude(FIXED.plenum + 0.01), P - 0.01));
+      parts.push(lift(keep(sq(h.side).subtract(sq(h.pocket))).extrude(FIXED.fanPocket + 0.01), P + FIXED.plenum - 0.01));
+    }
+    let holder = keep(Manifold.union(parts));
+    if (!h.round) {
+      const sp = p.holeSpacing / 2, depth = FIXED.plenum - 1, cut = [];
+      for (const [x, y] of [[sp, sp], [-sp, sp], [sp, -sp], [-sp, -sp]])
+        cut.push(lift(circle(FIXED.pilotHole / 2).extrude(depth + 0.01), P + FIXED.plenum - depth).translate([x, y, 0]));
+      cut.forEach(keep);
+      holder = keep(holder.subtract(keep(Manifold.union(cut))));
+    }
+    out.fanHolder = { mesh: pinHoles(holder) };
   }
+  if (d.wall === "mesh") return finish(out, trash);
 
   // ---- lid ----
   const T = FIXED.plate, round = p.fanShape === "round";
@@ -2084,8 +2158,11 @@ function buildParts(wasm, wt, p, d) {
       cuts.push(lift(circle(FIXED.pilotHole / 2).extrude(depth + 0.01), T + FIXED.plenum - depth));
   }
   out.lid = { mesh: lid.subtract(keep(Manifold.union(cuts))), holeR };
-  for (const o of trash) o.delete();
+  return finish(out, trash);
+}
 
+function finish(out, trash) {
+  for (const o of trash) o.delete();
   for (const v of Object.values(out)) {
     const m = v.mesh;
     v.stats = { volume: m.volume(), triangles: m.numTri(), genus: m.genus(), status: m.status(), bbox: m.boundingBox(), lattice: v.lattice, holeR: v.holeR };
@@ -2215,7 +2292,7 @@ return {PART_LABELS, gridParams, placement, buildParts};
     const room = mode() === "room", round = $("fanPreset").value === "round", mesh = $("wall").value === "mesh";
     $("meshSet").hidden = !mesh; $("latticeSet").hidden = mesh;
     $("walltip").textContent = mesh
-      ? "Cut two pieces of mesh, roll them into tubes and glue them into printed slots: a base, a top ring on each tube and the lid. Only the short parts are printed, so the filter can be taller than your printer."
+      ? "Cut two pieces of mesh, roll them into tubes and glue them into printed slots: a base, an outer and an inner lid, and a fan holder on top. Only the short parts are printed, so the filter can be taller than your printer."
       : "Both walls are printed as wave-lattice grids that hold the carbon back. Their height is limited by your printer.";
     $("fanset").hidden = room;
     $("roomOpt").hidden = room;
@@ -2293,9 +2370,9 @@ return {PART_LABELS, gridParams, placement, buildParts};
     const F = C.FIXED, m = d.mesh;
     const rows = m ? [
       ["Base", `Ø ${fmt(d.outerOD)} × ${fmt(F.meshFloor + F.slotDepth, 0)}`, g("base")],
-      ["Outer top ring", `Ø ${fmt(2 * m.outerRing[1])} × ${fmt(F.ringCeiling + d.topBand, 0)}`, g("outerRing")],
-      ["Inner top ring", `Ø ${fmt(2 * m.innerRing[1])} × ${fmt(F.ringCeiling + d.topBand, 0)}`, g("innerRing")],
-      ["Lid with fan frame", `${fmt(d.lidX)} × ${fmt(d.lidZ, 0)} tall`, g("lid")],
+      ["Outer lid", `Ø ${fmt(2 * m.outerRing[1])} × ${fmt(F.meshLid + d.topBand, 0)}`, g("outerLid")],
+      ["Inner lid", `Ø ${fmt(2 * (m.outerRing[0] + F.meshLid - F.seatLand - F.clearance))} × ${fmt(F.meshLid + d.topBand, 0)}`, g("innerLid")],
+      ["Fan holder", `${d.holder.round ? "Ø " : ""}${fmt(d.holder.width)} × ${fmt(d.holder.height, 0)} tall`, g("fanHolder")],
       ["Outer mesh, cut", `${fmt(m.outer.length, 0)} × ${fmt(m.height, 0)}`, `rolls to Ø ${fmt(m.outer.diameter)}`],
       ["Inner mesh, cut", `${fmt(m.inner.length, 0)} × ${fmt(m.height, 0)}`, `rolls to Ø ${fmt(m.inner.diameter)}`],
       ["Mesh slots", `${fmt(m.slotWidth, 1)} wide`, `${fmt(m.slotDepth, 0)} deep`],
@@ -2314,7 +2391,7 @@ return {PART_LABELS, gridParams, placement, buildParts};
       ["Assembled height", `${fmt(d.assemblyHeight, 0)}`, "without fan"],
     );
     $("dims").querySelector("tbody").innerHTML = rows.map((r) => `<tr><td>${r[0]}</td><td>${r[1]}</td><td>${r[2]}</td></tr>`).join("")
-      + `<tr><td colspan="3" style="text-align:left;color:var(--muted);font-family:var(--font-body);font-size:12px;border:0">mm; weights in PETG once the parts are built${m ? "; mesh pieces include the seam overlap" : ""}</td></tr>`;
+      + `<tr><td colspan="3" style="text-align:left;color:var(--muted);font-family:var(--font-body);font-size:12px;border:0;white-space:normal">mm; weights in PETG once the parts are built${m ? "; mesh pieces include the seam overlap" : ""}</td></tr>`;
     const l = d.loss;
     $("loss").querySelector("tbody").innerHTML = [["Carbon bed", l.bed], [d.mesh ? "Mesh" : "Grids", l.grids], ["Into the fan", l.inlet], ...(l.duct > 0 ? [["Duct", l.duct]] : []), ["Total at working point", l.total]]
       .map(([k, v]) => `<tr><td>${k}</td><td>${pTxt(v)}</td></tr>`).join("");
@@ -2413,7 +2490,7 @@ return {PART_LABELS, gridParams, placement, buildParts};
     const mat = (c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.55, metalness: 0, side: THREE.DoubleSide, clippingPlanes: [clip] });
     const meshMat = new THREE.MeshStandardMaterial({ color: 0x9aa3a8, roughness: 0.4, metalness: 0.5, transparent: true, opacity: 0.35, side: THREE.DoubleSide, clippingPlanes: [clip], depthWrite: false });
     view = { renderer, scene, camera, controls, clip, meshMat, tubes: [], meshes: {}, framed: "",
-      mats: { outer: mat(0xd9772e), inner: mat(0xe8b04a), base: mat(0xd9772e), outerRing: mat(0xe0913f), innerRing: mat(0xe8b04a), lid: mat(0x8a9a95) } };
+      mats: { outer: mat(0xd9772e), inner: mat(0xe8b04a), lid: mat(0x8a9a95), base: mat(0xd9772e), outerLid: mat(0xe0913f), innerLid: mat(0xe8b04a), fanHolder: mat(0x8a9a95) } };
     const resize = () => { const w = host.clientWidth, h = host.clientHeight; if (w && h) { renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); } };
     new ResizeObserver(resize).observe(host); resize();
     (function loop() { controls.update(); renderer.render(scene, camera); requestAnimationFrame(loop); })();
@@ -2488,11 +2565,11 @@ return {PART_LABELS, gridParams, placement, buildParts};
   // part buttons and 3D legend follow the wall type
   let partKeys = "";
   function partUI(d) {
-    const keys = d.mesh ? ["base", "outerRing", "innerRing", "lid"] : ["outer", "inner", "lid"];
+    const keys = d.mesh ? ["base", "outerLid", "innerLid", "fanHolder"] : ["outer", "inner", "lid"];
     if (keys.join() === partKeys) return;
     partKeys = keys.join();
     $("saveParts").innerHTML = keys.map((k) => `<button type="button" data-part="${k}" disabled>${FP.PART_LABELS[k]} STL</button>`).join("");
-    const col = { outer: "#d9772e", inner: "#e8b04a", base: "#d9772e", outerRing: "#e0913f", innerRing: "#e8b04a", lid: "#8a9a95" };
+    const col = { outer: "#d9772e", inner: "#e8b04a", lid: "#8a9a95", base: "#d9772e", outerLid: "#e0913f", innerLid: "#e8b04a", fanHolder: "#8a9a95" };
     $("legend3d").innerHTML = keys.map((k) => `<span><i style="background:${col[k]}"></i>${FP.PART_LABELS[k]}</span>`).join("") + (d.mesh ? `<span><i style="background:#9aa3a8;opacity:.6"></i>Mesh</span>` : "");
     if (view) for (const k of Object.keys(view.meshes)) if (!keys.includes(k)) { view.scene.remove(view.meshes[k]); view.meshes[k].geometry.dispose(); delete view.meshes[k]; }
   }
@@ -2514,7 +2591,7 @@ return {PART_LABELS, gridParams, placement, buildParts};
     partUI(d);
     heroFigs(q, d); dimsTable(q, d, null); chart(q, d);
     $("howto").textContent = d.mesh
-      ? "Print the base and the lid as shown, and both top rings upside down (closed side on the bed); no supports. Glue the rolled mesh tubes into the base, push a top ring onto each tube and glue it, fill the carbon, put foam gasket tape into both grooves under the lid and press the lid on. The fan pulls air out through the lid."
+      ? "Every part has a flat face on the bed, no supports: the base and fan holder upright, both lids upside down (top face on the bed). Glue the rolled mesh tubes into the base and the outer lid onto the outer tube, fill the carbon, push the inner lid onto the inner tube into the outer lid's seat, pin the fan holder on with four pieces of 1.75 mm filament and slot the fan in. The fan pulls the air through."
       : "Print every part upright as shown, no supports. Fill the carbon between the grids up to their top, put a strip of foam gasket tape into both grooves under the lid, and press the lid on. The fan pulls air out through the lid.";
     notes(d.notes.length ? d.notes : [["ok", "Meets the contact time and fan working point, and fits your printer."]]);
     $("assume").textContent = `Sized with typical values for ${C.CARBON_TYPES[q.carbonType].label.toLowerCase()} carbon (void fraction ${C.CARBON_TYPES[q.carbonType].voidFraction}, shape factor ${C.CARBON_TYPES[q.carbonType].sphericity}), air at 20 °C and a straight-line fan curve, which is optimistic by about 10–20 % near the working point. Carbon mass is for filling to the top of the walls, before settling.${d.mesh ? ` Mesh resistance from its open area (${Math.round(100 * d.mesh.open)} %).` : ""}`;
@@ -2612,13 +2689,17 @@ return {PART_LABELS, gridParams, placement, buildParts};
     const F = C.FIXED, m = d.mesh;
     if (m) {
       L.push(`  Base            Ø${f(d.outerOD)} × ${f(F.meshFloor + F.slotDepth, 0)}, floor ${F.meshFloor}, two slots ${f(m.slotWidth)} wide × ${F.slotDepth} deep. Print upright.${g("base")}`);
-      L.push(`  Outer top ring  Ø${f(2 * m.outerRing[1])} × ${f(F.ringCeiling + d.topBand, 0)}. Print upside down (closed side on the bed).${g("outerRing")}`);
-      L.push(`  Inner top ring  Ø${f(2 * m.innerRing[1])} × ${f(F.ringCeiling + d.topBand, 0)}. Print upside down (closed side on the bed).${g("innerRing")}`);
+      const iD = 2 * (m.outerRing[0] + F.meshLid - F.seatLand - F.clearance);
+      L.push(`  Outer lid       Ø${f(2 * m.outerRing[1])} × ${f(F.meshLid + d.topBand, 0)}, slot for the outer tube, 45° seat for the inner lid. Print upside down (top face on the bed).${g("outerLid")}`);
+      L.push(`  Inner lid       Ø${f(iD)} × ${f(F.meshLid + d.topBand, 0)}, slot for the inner tube, opening Ø${f(2 * d.holder.bore)}. Print upside down (top face on the bed).${g("innerLid")}`);
+      L.push(d.holder.round
+        ? `  Fan holder      Ø${f(d.holder.width)} × ${f(d.holder.height, 0)}, collar for a Ø${p.fanSize} mm spigot. Print upright.${g("fanHolder")}`
+        : `  Fan holder      ${f(d.holder.width)} × ${f(d.holder.width)} × ${f(d.holder.height, 0)}, the fan slots into a ${f(d.holder.pocket)} mm square pocket ${F.fanPocket} deep, on corner blocks ${F.plenum} mm above the plate; pilot holes Ø${F.pilotHole} for M4 self-tapping screws. Print upright.${g("fanHolder")}`);
     } else {
       L.push(`  Outer grid  Ø${f(d.outerOD)} × ${f(d.height, 0)}, floor ${F.floor}, socket ring for the inner grid${g("outer")}`);
       L.push(`  Inner grid  Ø${f(d.inner)} × ${f(d.height - F.floor, 0)}, inside Ø${f(d.innerID)}${g("inner")}`);
     }
-    L.push(`  Lid         ${f(d.lidX)} wide × ${f(d.lidZ, 0)} tall, grooves ${F.groove} deep${p.fanShape === "round" ? "" : `, pilot holes Ø${F.pilotHole} for M4 self-tapping screws`}. Print upright.${g("lid")}`);
+    if (!m) L.push(`  Lid         ${f(d.lidX)} wide × ${f(d.lidZ, 0)} tall, grooves ${F.groove} deep${p.fanShape === "round" ? "" : `, pilot holes Ø${F.pilotHole} for M4 self-tapping screws`}. Print upright.${g("lid")}`);
     L.push(`  Carbon bed  Ø${f(d.outerBedD, 0)} / Ø${f(d.inner, 0)}, depth ${f(d.depth, 0)}, perforated height ${f(d.hZone, 0)}, closed band at the top ${d.topBand}`);
     if (m) {
       L.push("", `MESH TO CUT (${p.meshAperture} mm openings, ${p.meshWire} mm wire, ${Math.round(100 * m.open)} % open)`);
@@ -2631,12 +2712,15 @@ return {PART_LABELS, gridParams, placement, buildParts};
     if (m) {
       L.push("  1. Roll each mesh piece into a tube with the overlap and close the seam: glue (epoxy or silicone), or stitch it with thin wire.");
       L.push("  2. Glue both tubes into the slots of the base (epoxy or silicone; fill the slot about half with glue first).");
-      L.push("  3. Glue the outer top ring onto the outer tube and the inner top ring onto the inner tube, tall wall on the air side");
-      L.push("     (outside of the outer tube, inside of the inner tube). Seal the lower edge of each tall wall to the mesh with a bead of silicone,");
-      L.push("     so air cannot creep up between wall and mesh.");
-      L.push("  4. Fill carbon between the tubes up to the top rings; tap the side to settle it, and top it up.");
-      L.push("  5. Put foam gasket tape into both grooves under the lid and press the lid on.");
-      L.push("  6. Screw the fan onto the lid so it blows away from the filter (pulls air through it).", "");
+      L.push("  3. Glue the outer lid onto the outer tube. Its tall wall goes outside the tube; seal its lower edge to the mesh with a");
+      L.push("     bead of silicone, so air cannot creep up between wall and mesh.");
+      L.push("  4. Fill carbon between the tubes up to the top of the inner tube; tap the side to settle it, and top it up.");
+      L.push("  5. Put a strip of thin foam gasket tape on the 45° seat of the outer lid. Push the inner lid onto the inner tube and down");
+      L.push("     into the seat; its tall wall goes inside the tube (seal its lower edge with silicone too). Leave the inner lid unglued");
+      L.push("     to be able to refill the carbon.");
+      L.push("  6. Push four 5 mm pieces of 1.75 mm filament into the holes on the inner lid, put a ring of foam gasket tape around the");
+      L.push("     opening and set the fan holder on the pins.");
+      L.push(d.holder.round ? "  7. Push the fan's or duct's spigot into the collar; it pulls air out of the filter." : "  7. Slot the fan in so it blows away from the filter (pulls air through it); screw it to the corner blocks if it is loose.", "");
     } else {
       L.push("  1. Put the inner grid into the ring on the outer grid's floor (a bead of silicone seals it).");
       L.push("  2. Fill carbon between the grids to the top; tap the side to settle it, and top it up.");
@@ -2651,7 +2735,7 @@ return {PART_LABELS, gridParams, placement, buildParts};
     const p = current.params, d = current.design;
     const base = `carbon_filter_${p.fanShape === "round" ? "round" : ""}${p.fanSize}mm${d.mesh ? "_mesh" : ""}`;
     const stl = (k) => new Uint8Array(WT.toSTL(current.parts[k].mesh));
-    const names = { outer: "outer_grid", inner: "inner_grid", base: "base", outerRing: "outer_top_ring", innerRing: "inner_top_ring", lid: "lid" };
+    const names = { outer: "outer_grid", inner: "inner_grid", lid: "lid", base: "base", outerLid: "outer_lid", innerLid: "inner_lid", fanHolder: "fan_holder" };
     const dl = await downloadsReady;
     try {
       let blob, filename;

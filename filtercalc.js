@@ -130,8 +130,13 @@ export const FIXED = {
   depthStep: 5,               // mm, auto bed depth step when the filter is too tall
   minZone: 20,                // mm, smallest perforated height
   meshFloor: 3.0,             // mm, floor of the mesh base
-  slotDepth: 8.0,             // mm, depth of the mesh slots (base and top rings)
-  ringCeiling: 2.0,           // mm, closed top of a mesh top ring
+  slotDepth: 8.0,             // mm, depth of the mesh slots (base and lids)
+  meshLid: 4.0,               // mm, plate of the mesh outer and inner lid (45° seat between them)
+  holderPlate: 4.0,           // mm, plate of the fan holder
+  fanPocket: 12.0,            // mm, square walls the fan slots into, above the plenum
+  pin: 2.0,                   // mm, holes for 1.75 mm filament pins (fan holder ↔ inner lid)
+  pinDepth: 2.5,              // mm, in each part
+  seatLand: 1.2,              // mm, vertical edge above the 45° seat between the mesh lids
 };
 
 const MM = 1e-3;
@@ -150,8 +155,8 @@ export const slotWidth = (p) => 2 * meshThickness(p) + 2 * FIXED.clearance;
 // Radial layout of the walls around the carbon bed (mm, radii). The bed runs
 // from inner/2 to inner/2 + depth.
 //  lattice: grids of depth wd outside the bed; the lid grooves fit their top rings.
-//  mesh: each mesh stands in a slot (base and top ring) between two printed
-//  walls; the lid grooves fit the top rings.
+//  mesh: each mesh stands in a slot (base and lid) between two printed walls;
+//  "rings" are the radial extent of those slot walls.
 export function walls(p, depth, inner) {
   const ri = inner / 2, ro = inner / 2 + depth, w = FIXED.lidWall, c = FIXED.clearance;
   if (!isMesh(p)) {
@@ -252,6 +257,26 @@ function meshInfo(p, depth, inner, meshH, wl) {
   };
 }
 
+// Fan holder on the mesh lids. Square fan: plate, a plenum frame (square
+// minus a circle, so air spreads to the whole fan; its corner blocks carry
+// the fan and the pilot holes) and square walls the fan slots into. Round fan:
+// plate and collar. Four filament pins on the diagonals locate it on the
+// inner lid; the opening is no larger than the inner lid's.
+export function fanHolder(p, wl) {
+  const c = FIXED.clearance, w = FIXED.lidWall, round = p.fanShape === "round";
+  const bore = wl.innerRing[0];
+  const pinR = wl.innerRing[1] + 3;                                  // over the carbon, in solid plate
+  if (round) {
+    const collarR = p.fanSize / 2 + c;
+    const plateR = Math.max(collarR + w, pinR + FIXED.pin / 2 + 2);
+    return { round, bore, holeR: Math.min(bore, collarR), pinR, collarR, plateR, width: 2 * plateR,
+      height: FIXED.holderPlate + FIXED.collar };
+  }
+  const pocket = p.fanSize + 2 * c, side = pocket + 2 * w;
+  return { round, bore, holeR: Math.min(bore, p.fanSize / 2 - 2), pinR, pocket, side, width: side,
+    height: FIXED.holderPlate + FIXED.plenum + FIXED.fanPocket };
+}
+
 // Everything about one filter: fan, bed depth, inner diameter, zone height.
 export function evaluate(p, depth, inner, hZone) {
   const q = operatingPoint(p, depth, inner, hZone);
@@ -261,16 +286,19 @@ export function evaluate(p, depth, inner, hZone) {
   const wl = walls(p, depth, inner), wd = wl.wd, mesh = isMesh(p);
   const meshH = FIXED.slotDepth + hZone + band;                    // mesh tubes, floor to ring ceiling
   // top of the walls the lid sits on: grids, or the mesh top rings
-  const height = mesh ? FIXED.meshFloor + meshH + FIXED.ringCeiling : FIXED.bottomSolid + hZone + band;
+  // top of the grids, or of the mesh lids (flush with each other)
+  const height = mesh ? FIXED.meshFloor + meshH + FIXED.meshLid : FIXED.bottomSolid + hZone + band;
   const outerOD = 2 * wl.outerR;
   const { outerGroove, innerGroove } = wl;
   const plateR = outerGroove[1] + FIXED.lidWall;
   const round = p.fanShape === "round";
   const collarR = p.fanSize / 2 + FIXED.clearance;
-  const lidX = round ? 2 * Math.max(plateR, collarR + FIXED.lidWall) : Math.max(2 * plateR, p.fanSize);
-  const lidZ = FIXED.plate + (round ? FIXED.collar : FIXED.plenum);
+  const holder = mesh ? fanHolder(p, wl) : null;
+  const lidX = mesh ? Math.max(outerOD, holder.width)
+    : round ? 2 * Math.max(plateR, collarR + FIXED.lidWall) : Math.max(2 * plateR, p.fanSize);
+  const lidZ = mesh ? holder.height : FIXED.plate + (round ? FIXED.collar : FIXED.plenum);
   // carbon fills from the floor to the top of the grids or rings
-  const fillH = height - (mesh ? FIXED.meshFloor : FIXED.floor);
+  const fillH = mesh ? meshH : height - FIXED.floor;
   const fillVolume = Math.PI * ((inner / 2 + depth) ** 2 - (inner / 2) ** 2) * fillH * 1e-6;   // L
   const c = carbonProps(p);
   return {
@@ -286,11 +314,11 @@ export function evaluate(p, depth, inner, hZone) {
     outerOD, outerBedD: inner + 2 * depth, innerID: 2 * wl.rTube, walls: wl, wall: mesh ? "mesh" : "lattice",
     mesh: mesh ? meshInfo(p, depth, inner, meshH, wl) : null,
     outerGroove, innerGroove, plateR, collarR,
-    lidX, lidZ,
-    assemblyHeight: height + FIXED.plate - FIXED.groove + (round ? FIXED.collar : FIXED.plenum),
+    lidX, lidZ, holder,
+    assemblyHeight: mesh ? height + holder.height : height + FIXED.plate - FIXED.groove + (round ? FIXED.collar : FIXED.plenum),
     fits: {
       x: Math.max(outerOD, lidX) <= Math.min(p.printerX, p.printerY),
-      z: mesh ? FIXED.ringCeiling + band <= p.printerZ : height <= p.printerZ,
+      z: mesh ? Math.max(FIXED.meshLid + band, holder.height) <= p.printerZ : height <= p.printerZ,
       mesh: !mesh || meshH <= p.meshMaxHeight,
     },
     particle: c.particle / MM,
