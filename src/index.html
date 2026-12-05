@@ -1,0 +1,790 @@
+<title>Carbon Filter Designer</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="description" content="Design a 3D-printable radial activated-carbon filter for your fan or room: carbon amount, dimensions and STL parts.">
+<!-- SPDX-License-Identifier: MIT. Bundles three.js (MIT) and manifold-3d (Apache-2.0). -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+:root {
+  --bg: #f3f4f1; --panel: #ffffff; --ink: #1d2422; --muted: #5d6a66; --line: #d5dbd7; --grid: #e7ebe8;
+  --accent: #c8611d; --accent-ink: #ffffff; --warn: #9a5b00; --warn-bg: #fdf1dc;
+  --bad: #a3261b; --bad-bg: #fbe6e3; --ok: #2f6b4f; --ok-bg: #e3f1e9;
+  --series-fan: #c8611d; --series-filter: #257de0;
+  --font-body: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-data: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:where(:not([data-theme="light"])) {
+  --bg: #151918; --panel: #1d2321; --ink: #e5ebe8; --muted: #9aa8a3; --line: #323b38; --grid: #2a3230;
+  --accent: #e8813a; --accent-ink: #1a1208; --warn: #f0b85c; --warn-bg: #3a2c14;
+  --bad: #f08a7e; --bad-bg: #3d1e1a; --ok: #7fc8a2; --ok-bg: #1b3027;
+  --series-fan: #e76624; --series-filter: #338ced; color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #151918; --panel: #1d2321; --ink: #e5ebe8; --muted: #9aa8a3; --line: #323b38; --grid: #2a3230;
+  --accent: #e8813a; --accent-ink: #1a1208; --warn: #f0b85c; --warn-bg: #3a2c14;
+  --bad: #f08a7e; --bad-bg: #3d1e1a; --ok: #7fc8a2; --ok-bg: #1b3027;
+  --series-fan: #e76624; --series-filter: #338ced; color-scheme: dark }
+
+* { box-sizing: border-box }
+body { background: var(--bg); color: var(--ink); font-family: var(--font-body); font-size: 14px; line-height: 1.45;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); padding-block: 20px 32px }
+.wrap { max-width: 1320px; margin: 0 auto; display: grid; gap: 16px; grid-template-columns: minmax(0, 350px) minmax(0, 1fr) }
+header { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px }
+h1 { font-size: 22px; font-weight: 600; margin: 0; letter-spacing: -0.01em }
+header p { margin: 0; color: var(--muted); max-width: 80ch }
+h2 { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); margin: 0 }
+h3 { font-size: 13px; font-weight: 600; margin: 0 }
+
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 8px }
+form.panel { padding: 16px; display: flex; flex-direction: column; gap: 18px; align-self: start }
+fieldset { border: 0; padding: 0; margin: 0; display: grid; gap: 8px; min-width: 0 }
+fieldset[hidden] { display: none }
+.row { display: grid; grid-template-columns: minmax(0, 1fr) 96px; gap: 8px; align-items: center }
+.row.unit2 { grid-template-columns: minmax(0, 1fr) 64px 104px }
+.row.wide { grid-template-columns: minmax(0, 1fr) 170px }
+.row small { display: block; color: var(--muted); font-size: 12px; line-height: 1.3 }
+input[type=text], select { width: 100%; font: 500 13px var(--font-data); color: var(--ink); background: var(--bg);
+  border: 1px solid var(--line); border-radius: 5px; padding: 6px 8px; font-variant-numeric: tabular-nums }
+select { font-family: var(--font-body); font-weight: 400 }
+input::placeholder { color: var(--muted); font-weight: 400 }
+input:focus-visible, select:focus-visible, button:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px }
+input[aria-invalid="true"] { border-color: var(--bad); color: var(--bad) }
+.unit { color: var(--muted); font-size: 12px; margin-left: 2px }
+.seg { display: grid; grid-template-columns: 1fr 1fr; border: 1px solid var(--line); border-radius: 6px; overflow: hidden }
+.seg label { text-align: center; padding: 7px 4px; cursor: pointer; font-weight: 500 }
+.seg input { position: absolute; opacity: 0; pointer-events: none }
+.seg label:has(input:checked) { background: var(--accent); color: var(--accent-ink) }
+.seg label:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: -2px }
+.tip { margin: 0; font-size: 12px; color: var(--muted) }
+details.adv > summary { cursor: pointer; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); list-style: none }
+details.adv > summary::-webkit-details-marker { display: none }
+details.adv > summary::before { content: "▸ " }
+details.adv[open] > summary::before { content: "▾ " }
+details.adv > fieldset { margin-top: 8px }
+
+.main { display: grid; gap: 16px; min-width: 0; align-content: start }
+.viewer { position: relative; aspect-ratio: 16 / 10; overflow: hidden }
+.viewer canvas { display: block; width: 100% !important; height: 100% !important; border-radius: 8px }
+.viewer .bar { position: absolute; left: 10px; right: 10px; top: 10px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; pointer-events: none }
+.viewer .bar > * { pointer-events: auto }
+.status { font: 500 12px var(--font-data); color: var(--muted); background: var(--panel); border: 1px solid var(--line); border-radius: 999px; padding: 3px 10px }
+.status.busy { color: var(--accent) }
+.status.bad { color: var(--bad) }
+.noview { position: absolute; inset: 0; display: grid; place-items: center; margin: 0; padding: 24px; text-align: center; color: var(--muted) }
+.toggle { display: inline-flex; gap: 6px; align-items: center; font-size: 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 999px; padding: 3px 10px; cursor: pointer }
+.spacer { flex: 1 }
+.legend3d { position: absolute; left: 10px; bottom: 10px; display: flex; gap: 10px; font-size: 12px; color: var(--muted); background: var(--panel); border: 1px solid var(--line); border-radius: 999px; padding: 3px 10px }
+.legend3d i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; vertical-align: -1px }
+
+button { font: 600 13px var(--font-body); border-radius: 6px; padding: 8px 14px; cursor: pointer; border: 1px solid var(--line); background: var(--panel); color: var(--ink) }
+button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent) }
+button:disabled { opacity: 0.5; cursor: default }
+
+.readout { padding: 16px; display: grid; gap: 16px }
+.figs { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 12px 20px; margin: 0 }
+.figs div { min-width: 0 }
+.figs dt { font-size: 12px; color: var(--muted) }
+.figs dd { margin: 0; font: 500 16px var(--font-data); font-variant-numeric: tabular-nums; white-space: nowrap }
+.figs dd span { font-size: 12px; color: var(--muted); font-weight: 400 }
+.figs.hero dd { font-size: 22px }
+.notes { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none }
+.notes li { border-radius: 6px; padding: 7px 10px; font-size: 13px }
+.notes .warn { background: var(--warn-bg); color: var(--warn) }
+.notes .warn::before { content: "⚠ " }
+.notes .bad { background: var(--bad-bg); color: var(--bad) }
+.notes .bad::before { content: "✕ " }
+.notes .ok { color: var(--ok); padding-inline: 0 }
+.notes .ok::before { content: "✓ " }
+.explain { color: var(--muted); font-size: 13px; max-width: 85ch; margin: 0 }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center }
+.actions .hint { color: var(--muted); font-size: 12px }
+.two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px }
+@media (max-width: 1000px) { .two { grid-template-columns: minmax(0, 1fr) } }
+
+table { border-collapse: collapse; width: 100%; font-size: 13px }
+th, td { text-align: right; padding: 5px 8px; border-bottom: 1px solid var(--line); white-space: nowrap; font-variant-numeric: tabular-nums }
+th { font-size: 12px; font-weight: 500; color: var(--muted) }
+th:first-child, td:first-child { text-align: left }
+td { font-family: var(--font-data); font-size: 12.5px }
+td:first-child { font-family: var(--font-body); font-size: 13px }
+.scroll { overflow-x: auto }
+#options tbody tr { cursor: pointer }
+#options tbody tr:hover { background: var(--bg) }
+#options tbody tr.sel { background: var(--ok-bg) }
+#options .tag { font: 600 10px var(--font-body); text-transform: uppercase; letter-spacing: 0.06em; color: var(--ok); margin-left: 6px }
+#options .no { color: var(--muted) }
+
+.chart { position: relative }
+.chart svg { display: block; width: 100%; height: auto; overflow: visible }
+.chart .legend { display: flex; gap: 14px; font-size: 12px; color: var(--muted); margin: 0 0 4px }
+.chart .legend i { display: inline-block; width: 14px; height: 2px; vertical-align: 3px; margin-right: 5px }
+.chart .tt { position: absolute; pointer-events: none; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; font-size: 12px; white-space: nowrap; box-shadow: 0 2px 8px rgba(0,0,0,.12) }
+.chart .tt b { font-weight: 600 }
+.chart .tt span { font-family: var(--font-data) }
+.axis text { fill: var(--muted); font: 11px var(--font-body) }
+.axis line, .gridline { stroke: var(--grid); stroke-width: 1 }
+.dlabel { font: 500 12px var(--font-body); fill: var(--ink) }
+
+@media (max-width: 780px) { .wrap { grid-template-columns: minmax(0, 1fr) } .viewer { aspect-ratio: 1 / 1 } }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important } }
+</style>
+
+<div class="wrap">
+  <header>
+    <h1>Carbon Filter Designer</h1>
+    <p>Design a 3D-printable radial activated-carbon filter: air passes a ring of carbon between two wave-lattice grids and leaves through a fan on the lid. Start from your fan, or from the room you want to clean.</p>
+  </header>
+
+  <form class="panel" id="params" autocomplete="off" novalidate>
+    <fieldset>
+      <h2>Start from</h2>
+      <div class="seg" role="radiogroup" aria-label="Start from">
+        <label><input type="radio" name="mode" value="fan" checked> My fan</label>
+        <label><input type="radio" name="mode" value="room"> My room</label>
+      </div>
+      <p class="tip" id="modetip"></p>
+    </fieldset>
+
+    <fieldset id="fanset">
+      <h2>Fan</h2>
+      <div class="row"><label for="fanPreset">Fan</label><span></span></div>
+      <select id="fanPreset"></select>
+      <div class="row"><label for="fanSize"><span id="fanSizeLabel">Frame size</span> <span class="unit">mm</span><small id="fanSizeHelp">Side of the square fan frame.</small></label><input id="fanSize" type="text" inputmode="decimal" data-step="1"></div>
+      <div class="row" id="holeRow"><label for="holeSpacing">Screw hole spacing <span class="unit">mm</span><small>Centre to centre along one side.</small></label><input id="holeSpacing" type="text" inputmode="decimal" data-step="0.5"></div>
+      <div class="row unit2"><label for="qMax">Max airflow<small>Free air, from the data sheet.</small></label><input id="qMax" type="text" inputmode="decimal" data-step="1"><select id="qUnit" aria-label="Airflow unit"></select></div>
+      <div class="row unit2"><label for="pMax">Static pressure<small>Maximum, from the data sheet.</small></label><input id="pMax" type="text" inputmode="decimal" data-step="0.1"><select id="pUnit" aria-label="Pressure unit"></select></div>
+    </fieldset>
+
+    <fieldset>
+      <h2>Room <span id="roomOpt" style="text-transform:none;letter-spacing:0;font-weight:400">(optional)</span></h2>
+      <div class="row unit2"><label for="roomVolume">Volume<small>Room, cabinet or enclosure.</small></label><input id="roomVolume" type="text" inputmode="decimal" data-step="0.1" placeholder="—"><select id="vUnit" aria-label="Volume unit"></select></div>
+      <div class="row unit2"><label for="airChanges">Air changes<small>How often all the air passes the filter.</small></label><input id="airChanges" type="text" inputmode="decimal" data-step="1"><select id="acUnit" aria-label="Air change rate unit"><option value="1">per hour</option><option value="60">per minute</option></select></div>
+    </fieldset>
+
+    <fieldset>
+      <h2>Carbon</h2>
+      <div class="row wide"><label for="carbonType">Type</label><select id="carbonType"></select></div>
+      <div class="row"><label for="granule">Granule size <span class="unit">mm</span><small>Smallest typical piece; pellet diameter.</small></label><input id="granule" type="text" inputmode="decimal" data-step="0.5"></div>
+      <div class="row"><label for="bulkDensity">Bulk density <span class="unit">kg/m³</span><small>From the bag or data sheet.</small></label><input id="bulkDensity" type="text" inputmode="decimal" data-step="10"></div>
+    </fieldset>
+
+    <fieldset>
+      <h2>Sizing</h2>
+      <div class="row"><label for="ebct">Contact time <span class="unit">s</span><small>Time the air spends in the carbon.</small></label><input id="ebct" type="text" inputmode="decimal" data-step="0.05"></div>
+      <div class="row"><label for="fanLoad">Fan working point <span class="unit">%</span><small>Flow through the filter, as a share of the fan's free-air flow.</small></label><input id="fanLoad" type="text" inputmode="decimal" data-step="5"></div>
+      <div class="row"><label for="bedDepth">Bed depth <span class="unit">mm</span><small>Radial thickness of the carbon. Empty = auto.</small></label><input id="bedDepth" type="text" inputmode="decimal" data-step="5" placeholder="auto"></div>
+      <div class="row"><label for="innerDiameter">Inner diameter <span class="unit">mm</span><small>Inner grid, outside. Empty = auto.</small></label><input id="innerDiameter" type="text" inputmode="decimal" data-step="5" placeholder="auto"></div>
+    </fieldset>
+
+    <fieldset>
+      <h2>Printer</h2>
+      <div class="row"><label for="printerX">Bed X <span class="unit">mm</span></label><input id="printerX" type="text" inputmode="decimal" data-step="10"></div>
+      <div class="row"><label for="printerY">Bed Y <span class="unit">mm</span></label><input id="printerY" type="text" inputmode="decimal" data-step="10"></div>
+      <div class="row"><label for="printerZ">Height Z <span class="unit">mm</span></label><input id="printerZ" type="text" inputmode="decimal" data-step="10"></div>
+    </fieldset>
+
+    <details class="adv">
+      <summary>Exhaust duct</summary>
+      <fieldset>
+        <div class="row"><label for="ductLength">Duct length <span class="unit">m</span><small>Flexible duct after the fan. 0 = filter only.</small></label><input id="ductLength" type="text" inputmode="decimal" data-step="0.5"></div>
+        <div class="row"><label for="ductDiameter">Duct diameter <span class="unit">mm</span></label><input id="ductDiameter" type="text" inputmode="decimal" data-step="5"></div>
+      </fieldset>
+    </details>
+
+    <details class="adv">
+      <summary>Grid lattice</summary>
+      <fieldset>
+        <div class="row"><label for="lineWidth">Line width <span class="unit">mm</span><small>Multiple of your extrusion width.</small></label><input id="lineWidth" type="text" inputmode="decimal" data-step="0.1"></div>
+        <div class="row"><label for="maxGap">Max gap <span class="unit">mm</span><small>Widest grid opening. Empty = half the granule size.</small></label><input id="maxGap" type="text" inputmode="decimal" data-step="0.1" placeholder="auto"></div>
+        <div class="row"><label for="wavesPerCm">Waves per cm<small>More waves, stronger wall.</small></label><input id="wavesPerCm" type="text" inputmode="decimal" data-step="0.01"></div>
+        <div class="row"><label for="bandHeight">Band height <span class="unit">mm</span></label><input id="bandHeight" type="text" inputmode="decimal" data-step="0.1"></div>
+        <div class="row"><label for="pointsPerWave">Points per wave<small>Mesh resolution. Lower = smaller STL.</small></label><input id="pointsPerWave" type="text" inputmode="decimal" data-step="4"></div>
+        <p class="tip">Same lattice as the <a href="https://tools.tilvik.com" style="color:var(--accent)">Wave Tube Generator</a>; tested in PETG with a 0.6 mm nozzle.</p>
+      </fieldset>
+    </details>
+
+    <div><button type="button" id="reset">Reset values</button></div>
+  </form>
+
+  <section class="main">
+    <div class="panel viewer" id="viewer">
+      <div class="bar">
+        <span class="status" id="status" role="status">Loading geometry engine…</span>
+        <span class="spacer"></span>
+        <label class="toggle" for="layout"><input type="checkbox" id="layout"> Parts side by side</label>
+        <label class="toggle" for="cut"><input type="checkbox" id="cut" checked> Half section</label>
+      </div>
+      <div class="legend3d" aria-hidden="true"><span><i style="background:#d9772e"></i>Outer grid</span><span><i style="background:#e8b04a"></i>Inner grid</span><span><i style="background:#8a9a95"></i>Lid</span></div>
+    </div>
+
+    <div class="panel readout" id="roomPanel" hidden>
+      <h2>Fan options for your room</h2>
+      <p class="explain" id="roomNeed"></p>
+      <div class="scroll"><table id="options"><thead><tr><th>Fan (typical values)</th><th>Flow m³/h</th><th>Air changes /h</th><th>Carbon kg</th><th>Filter Ø × H mm</th><th>Prints</th></tr></thead><tbody></tbody></table></div>
+      <p class="tip">Each fan gets its own filter, sized for the contact time and working point you set. Click a row to use it. Fans of one size differ a lot: check yours in “My fan” mode.</p>
+    </div>
+
+    <div class="panel readout">
+      <h2>Filter</h2>
+      <dl class="figs hero" id="hero"></dl>
+      <ul class="notes" id="notes"></ul>
+      <div class="two">
+        <div>
+          <h3>Dimensions</h3>
+          <div class="scroll"><table id="dims"><tbody></tbody></table></div>
+        </div>
+        <div>
+          <h3>Fan and filter</h3>
+          <div class="chart" id="chart"></div>
+          <details style="font-size:12px;color:var(--muted)"><summary style="cursor:pointer">Show as table</summary><div class="scroll"><table id="curveTable"></table></div></details>
+          <div class="scroll" style="margin-top:8px"><table id="loss"><tbody></tbody></table></div>
+        </div>
+      </div>
+      <div class="actions">
+        <button type="button" class="primary" id="saveAll" disabled>Download all (.zip)</button>
+        <button type="button" id="saveOuter" disabled>Outer grid STL</button>
+        <button type="button" id="saveInner" disabled>Inner grid STL</button>
+        <button type="button" id="saveLid" disabled>Lid STL</button>
+        <span class="hint" id="savehint"></span>
+      </div>
+      <p class="explain">Print every part upright as shown, no supports. Fill the carbon between the grids up to their top, put a strip of foam gasket tape into both grooves under the lid, and press the lid on. The fan pulls air out through the lid.</p>
+      <p class="explain" id="assume"></p>
+    </div>
+  </section>
+</div>
+
+<script>
+window.__bootErrors = [];
+window.addEventListener("error", function (e) {
+  window.__bootErrors.push((e.message || "error") + (e.lineno ? " (line " + e.lineno + ":" + e.colno + ")" : ""));
+});
+window.__loaded = {};
+</script>
+<script>/*__THREE__*/</script>
+<script>window.__loaded.three = typeof THREE === "object";</script>
+<script>/*__ORBIT__*/</script>
+<script>window.__loaded.orbit = !!(window.THREE && THREE.OrbitControls);</script>
+<script>/*__MANIFOLD__*/</script>
+<script>window.__loaded.manifold = typeof window.ManifoldModule === "function";</script>
+<script>/*__WAVETUBE__*/</script>
+<script>window.__loaded.wavetube = typeof window.WaveTube === "object";</script>
+<script>/*__FILTERCALC__*/</script>
+<script>window.__loaded.filtercalc = typeof window.FilterCalc === "object";</script>
+<script>/*__FILTERPARTS__*/</script>
+<script>window.__loaded.filterparts = typeof window.FilterParts === "object";</script>
+<script id="wasm-b64" type="application/octet-stream">__WASM_B64__</script>
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const statusEl = $("status");
+  function fail(msg) { statusEl.textContent = "Error: " + msg; statusEl.className = "status bad"; }
+  window.addEventListener("error", (e) => fail(e.message || "script error"));
+  window.addEventListener("unhandledrejection", (e) => fail(String((e.reason && e.reason.message) || e.reason)));
+  if (!window.WaveTube || !window.ManifoldModule || !window.FilterCalc || !window.FilterParts) {
+    const missing = Object.keys(window.__loaded || {}).filter((k) => !window.__loaded[k]).join(", ") || "unknown";
+    fail(`script did not load: ${missing}`);
+    const ul = $("notes");
+    for (const m of (window.__bootErrors.length ? window.__bootErrors : ["no error was reported"])) {
+      const li = document.createElement("li"); li.className = "bad"; li.textContent = m; ul.append(li);
+    }
+    return;
+  }
+  const WT = window.WaveTube, C = window.FilterCalc, FP = window.FilterParts;
+  const PETG = 1.27;   // g/cm³
+  const fmt = (v, d = 1) => Number.isFinite(v) ? v.toFixed(d) : "–";
+  const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+  // ---- form ----------------------------------------------------------------
+  const NUM = ["fanSize", "holeSpacing", "qMax", "pMax", "roomVolume", "airChanges", "granule", "bulkDensity", "ebct", "fanLoad",
+    "bedDepth", "innerDiameter", "printerX", "printerY", "printerZ", "ductLength", "ductDiameter",
+    "lineWidth", "maxGap", "wavesPerCm", "bandHeight", "pointsPerWave"];
+  const OPTIONAL = new Set(["roomVolume", "bedDepth", "innerDiameter", "maxGap"]);   // empty = 0 (none / auto)
+  const fill = (sel, entries) => { $(sel).innerHTML = entries.map(([v, t]) => `<option value="${esc(v)}">${esc(t)}</option>`).join(""); };
+  fill("fanPreset", [...C.FAN_PRESETS.map((f) => [f.id, `${f.size} mm ${f.kind.toLowerCase()} (${f.cfm} CFM, ${f.mmH2O} mmH₂O)`]),
+    ["custom", "Other square PC fan"], ["round", "Round collar (duct or inline fan)"]]);
+  fill("qUnit", Object.keys(C.FLOW_UNITS).map((u) => [u, u.replace("m3", "m³")]));
+  fill("pUnit", Object.keys(C.PRESSURE_UNITS).map((u) => [u, u.replace("H2O", "H₂O")]));
+  fill("vUnit", Object.keys(C.VOLUME_UNITS).map((u) => [u, u.replace("3", "³")]));
+  fill("carbonType", Object.entries(C.CARBON_TYPES).map(([k, t]) => [k, t.label]));
+  const UNITS = { qMax: ["qUnit", C.FLOW_UNITS], pMax: ["pUnit", C.PRESSURE_UNITS], roomVolume: ["vUnit", C.VOLUME_UNITS] };
+
+  function parseNum(text) {
+    const t = String(text).trim().replace(/\s+/g, "").replace(",", ".");
+    return /^[-+]?(\d+\.?\d*|\.\d+)$/.test(t) ? Number(t) : NaN;
+  }
+  const clean = (v, d = 3) => String(Number(v.toFixed(d)));
+  const mode = () => document.querySelector("input[name=mode]:checked").value;
+
+  // internal value (mm, m³/h, Pa, m³, fraction) → field text, and back
+  function toField(k, v) {
+    if (OPTIONAL.has(k) && !(v > 0)) return "";
+    if (UNITS[k]) return clean(v / UNITS[k][1][$(UNITS[k][0]).value], 3);
+    if (k === "fanLoad") return clean(v * 100, 1);
+    if (k === "airChanges") return clean(v / Number($("acUnit").value), 3);
+    return clean(v, 3);
+  }
+  function fromField(k) {
+    const raw = $(k).value.trim();
+    if (OPTIONAL.has(k) && (raw === "" || /^auto$/i.test(raw))) { $(k).setAttribute("aria-invalid", "false"); return 0; }
+    let v = parseNum(raw);
+    $(k).setAttribute("aria-invalid", Number.isFinite(v) ? "false" : "true");
+    if (UNITS[k]) v *= UNITS[k][1][$(UNITS[k][0]).value];
+    if (k === "fanLoad") v /= 100;
+    if (k === "airChanges") v *= Number($("acUnit").value);
+    return v;
+  }
+  function readForm() {
+    const p = { mode: mode(), fanPreset: $("fanPreset").value, carbonType: $("carbonType").value };
+    p.fanShape = p.fanPreset === "round" ? "round" : "square";
+    for (const k of NUM) p[k] = fromField(k);
+    p.pointsPerWave = Math.round(p.pointsPerWave);
+    p.units = { q: $("qUnit").value, p: $("pUnit").value, v: $("vUnit").value, ac: $("acUnit").value };
+    return p;
+  }
+  function fillForm(p) {
+    document.querySelector(`input[name=mode][value=${p.mode === "room" ? "room" : "fan"}]`).checked = true;
+    if (p.units) { $("qUnit").value = p.units.q; $("pUnit").value = p.units.p; $("vUnit").value = p.units.v; $("acUnit").value = p.units.ac; }
+    $("fanPreset").value = p.fanPreset; $("carbonType").value = p.carbonType;
+    for (const k of NUM) $(k).value = toField(k, p[k]);
+    modeUI();
+  }
+  const FORM_DEFAULTS = { ...C.DEFAULTS, pointsPerWave: 24, units: { q: "CFM", p: "mmH2O", v: "m3", ac: "1" } };
+  // keep the shown value when a unit changes
+  for (const [k, [sel]] of Object.entries(UNITS)) {
+    const el = $(sel); el.dataset.prev = el.value;
+    el.addEventListener("change", () => {
+      const v = parseNum($(k).value), from = UNITS[k][1][el.dataset.prev], to = UNITS[k][1][el.value];
+      if (Number.isFinite(v)) $(k).value = clean(v * from / to, 3);
+      el.dataset.prev = el.value;
+    });
+  }
+  $("acUnit").dataset.prev = $("acUnit").value;
+  $("acUnit").addEventListener("change", (e) => {
+    const v = parseNum($("airChanges").value), el = e.target;
+    if (Number.isFinite(v)) $("airChanges").value = clean(v * Number(el.dataset.prev) / Number(el.value), 4);
+    el.dataset.prev = el.value;
+  });
+  function syncUnitPrev() { for (const s of ["qUnit", "pUnit", "vUnit", "acUnit"]) $(s).dataset.prev = $(s).value; }
+
+  // presets fill the fan fields; editing them makes it a custom fan
+  $("fanPreset").addEventListener("change", () => {
+    const id = $("fanPreset").value;
+    if (C.FAN_PRESETS.some((f) => f.id === id)) {
+      const f = C.presetFan(id);
+      $("fanSize").value = toField("fanSize", f.size); $("holeSpacing").value = toField("holeSpacing", f.holeSpacing);
+      $("qMax").value = toField("qMax", f.qMax); $("pMax").value = toField("pMax", f.pMax);
+    } else if (id === "round" && C.FAN_SIZES[fromField("fanSize")]) {
+      $("fanSize").value = "100";          // a square fan size is rarely a duct size
+    }
+    modeUI();
+  });
+  for (const k of ["fanSize", "holeSpacing", "qMax", "pMax"]) $(k).addEventListener("input", () => {
+    if (C.FAN_PRESETS.some((f) => f.id === $("fanPreset").value)) $("fanPreset").value = "custom";
+    if (k === "fanSize" && $("fanPreset").value === "custom") {
+      const s = C.FAN_SIZES[fromField("fanSize")]; if (s) $("holeSpacing").value = toField("holeSpacing", s.holeSpacing);
+    }
+    modeUI();
+  });
+  $("carbonType").addEventListener("change", () => { $("bulkDensity").value = C.CARBON_TYPES[$("carbonType").value].bulkDensity; });
+  function modeUI() {
+    const room = mode() === "room", round = $("fanPreset").value === "round";
+    $("fanset").hidden = room;
+    $("roomOpt").hidden = room;
+    $("roomPanel").hidden = !room;
+    $("holeRow").hidden = round;
+    $("fanSizeLabel").textContent = round ? "Collar diameter" : "Frame size";
+    $("fanSizeHelp").textContent = round ? "The fan's or duct's spigot slides into the collar." : "Side of the square fan frame.";
+    $("modetip").textContent = room
+      ? "Enter the room and the air changes you want: the tool sizes a filter for each common PC fan and picks the one that moves enough air with the least carbon."
+      : "Enter your fan's data-sheet values. The filter is sized for them; add a room to see how often it cleans the air.";
+  }
+  document.querySelectorAll("input[name=mode]").forEach((r) => r.addEventListener("change", modeUI));
+
+  // arrow keys step a value
+  document.querySelectorAll("input[data-step]").forEach((el) => el.addEventListener("keydown", (e) => {
+    if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
+    const v = parseNum(el.value); if (!Number.isFinite(v)) return;
+    e.preventDefault();
+    const step = Number(el.dataset.step) * (e.shiftKey ? 10 : 1);
+    const dec = (el.dataset.step.split(".")[1] || "").length;
+    let out = Math.max(0, v + (e.key === "ArrowUp" ? step : -step)).toFixed(dec);
+    if (el.value.includes(",")) out = out.replace(".", ",");
+    el.value = out;
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+  }));
+
+  let saved = null;
+  try { saved = JSON.parse(localStorage.getItem("carbonFilter.params") || "null"); } catch (e) { saved = null; }
+  fillForm(FORM_DEFAULTS);
+  if (saved && NUM.every((k) => typeof saved[k] === "number")) { try { fillForm({ ...FORM_DEFAULTS, ...saved }); } catch (e) { fillForm(FORM_DEFAULTS); } }
+  syncUnitPrev();
+  let roomPick = saved && saved.roomPick || null;
+  $("reset").addEventListener("click", () => { roomPick = null; fillForm(FORM_DEFAULTS); syncUnitPrev(); update(); });
+  $("params").addEventListener("input", () => update());
+  $("params").addEventListener("change", () => update());
+  $("params").addEventListener("submit", (e) => e.preventDefault());
+
+  function check(p) {
+    const e = [], label = (k) => { const l = document.querySelector(`label[for=${k}]`); return l ? l.childNodes[0].textContent.trim() || k : k; };
+    for (const k of NUM) {
+      if (!Number.isFinite(p[k])) e.push(`${label(k)}: enter a number`);
+      else if (OPTIONAL.has(k) || k === "ductLength") { if (p[k] < 0) e.push(`${label(k)}: enter 0 or more`); }
+      else if (!(p[k] > 0) && !(p.mode === "room" && ["fanSize", "holeSpacing", "qMax", "pMax"].includes(k)) && !(p.fanShape === "round" && k === "holeSpacing")) e.push(`${label(k)}: enter a number above 0`);
+    }
+    if (e.length) return e;
+    if (p.mode === "room" && !(p.roomVolume > 0)) e.push("Room volume: enter the size of the room");
+    if (p.fanLoad >= 0.95) e.push("Fan working point: use less than 95 %");
+    if (p.fanShape === "square" && p.mode === "fan" && p.holeSpacing >= p.fanSize - 4) e.push("Screw hole spacing: must be smaller than the frame size");
+    if (p.innerDiameter > 0 && p.innerDiameter > p.fanSize && p.mode === "fan") e.push(`Inner diameter: at most the fan size (${p.fanSize} mm), so the fan frame sits on the lid`);
+    if (p.innerDiameter > 0 && p.innerDiameter < 2 * C.gridDepth(p) + 20) e.push("Inner diameter: too small for the grid wall");
+    if (p.pointsPerWave < 8) e.push("Points per wave: use at least 8");
+    return e;
+  }
+
+  // ---- results ---------------------------------------------------------------
+  const qU = () => $("qUnit").value, pU = () => $("pUnit").value;
+  const qShow = (q) => q / C.FLOW_UNITS[qU()], pShow = (pa) => pa / C.PRESSURE_UNITS[pU()];
+  const qTxt = (q) => `${fmt(qShow(q), qU() === "L/min" ? 0 : 1)} <span>${esc(qU().replace("m3", "m³"))}</span>`;
+  const pDec = () => (pU() === "Pa" ? 1 : pU() === "mmH2O" ? 2 : 3);
+  const pTxt = (pa) => `${fmt(pShow(pa), pDec())} <span>${esc(pU().replace("H2O", "H₂O"))}</span>`;
+
+  function heroFigs(p, d) {
+    const rows = [
+      ["Airflow through filter", qTxt(d.q)],
+      ["Contact time", `${fmt(d.ebct, 2)} <span>s</span>`],
+      ["Carbon", `${fmt(d.carbonMass, 2)} <span>kg ≈ ${fmt(d.fillVolume, 2)} L</span>`],
+      ["Fan working point", `${Math.round(100 * d.fanLoad)} <span>% of free air</span>`],
+    ];
+    if (p.roomVolume > 0) rows.push(["Air changes", `${fmt(d.airChanges, d.airChanges < 10 ? 1 : 0)} <span>per hour</span>`]);
+    $("hero").innerHTML = rows.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join("");
+  }
+  function dimsTable(p, d, built) {
+    const g = (k) => built && built[k] ? `${fmt(built[k].stats.volume / 1000 * PETG, 0)} g` : "";
+    const rows = [
+      ["Outer grid", `Ø ${fmt(d.outerOD)} × ${fmt(d.height, 0)}`, g("outer")],
+      ["Inner grid", `Ø ${fmt(d.inner)} × ${fmt(d.height - C.FIXED.floor, 0)}`, g("inner")],
+      ["Lid with fan frame", `${fmt(d.lidX)} × ${fmt(d.lidZ, 0)} tall`, g("lid")],
+      ["Carbon bed Ø", `${fmt(d.outerBedD, 0)} / ${fmt(d.inner, 0)}`, `depth ${fmt(d.depth, 0)}${d.autoDepth ? " (auto)" : ""}`],
+      ["Perforated height", `${fmt(d.hZone, 0)}`, `${d.zoneLoad >= d.zoneEbct ? "set by fan working point" : "set by contact time"}`],
+      ["Closed band at top", `${fmt(d.topBand, 0)}`, "carbon settling"],
+      ["Inner grid inside Ø", `${fmt(d.innerID)}`, ""],
+      ["Grid openings", `${fmt(d.gap, 1)}`, `walls ${fmt(d.wallDepth, 1)} deep`],
+      ["Assembled height", `${fmt(d.assemblyHeight, 0)}`, "without fan"],
+    ];
+    $("dims").querySelector("tbody").innerHTML = rows.map((r) => `<tr><td>${r[0]}</td><td>${r[1]}</td><td>${r[2]}</td></tr>`).join("")
+      + `<tr><td colspan="3" style="text-align:left;color:var(--muted);font-family:var(--font-body);font-size:12px;border:0">mm; weights in PETG once the parts are built</td></tr>`;
+    const l = d.loss;
+    $("loss").querySelector("tbody").innerHTML = [["Carbon bed", l.bed], ["Grids", l.grids], ["Into the fan", l.inlet], ...(l.duct > 0 ? [["Duct", l.duct]] : []), ["Total at working point", l.total]]
+      .map(([k, v]) => `<tr><td>${k}</td><td>${pTxt(v)}</td></tr>`).join("");
+  }
+  function notes(list) {
+    $("notes").innerHTML = "";
+    for (const [cls, text] of list) { const li = document.createElement("li"); li.className = cls; li.textContent = text; $("notes").append(li); }
+  }
+
+  // fan curve vs filter curve
+  function chart(p, d) {
+    const W = 520, H = 280, m = { l: 48, r: 16, t: 10, b: 36 };
+    const qMaxS = qShow(p.qMax), pMaxS = pShow(p.pMax) * 1.1;
+    const x = (q) => m.l + (qShow(q) / qMaxS) * (W - m.l - m.r);
+    const y = (pa) => H - m.b - (pShow(pa) / pMaxS) * (H - m.t - m.b);
+    const sys = (q) => C.losses(p, d.depth, d.inner, d.hZone, q).total;
+    const nice = (max) => { const s = Math.pow(10, Math.floor(Math.log10(max / 4))); const k = [1, 2, 2.5, 5, 10].find((f) => max / (f * s) <= 6); return k * s; };
+    const xs = nice(qMaxS), ys = nice(pMaxS);
+    let g = "";
+    for (let v = 0; v <= qMaxS + 1e-9; v += xs) { const X = m.l + (v / qMaxS) * (W - m.l - m.r); g += `<line class="gridline" x1="${X}" x2="${X}" y1="${m.t}" y2="${H - m.b}"/><text x="${X}" y="${H - m.b + 15}" text-anchor="middle">${+v.toFixed(2)}</text>`; }
+    for (let v = 0; v <= pMaxS + 1e-9; v += ys) { const Y = H - m.b - (v / pMaxS) * (H - m.t - m.b); g += `<line class="gridline" x1="${m.l}" x2="${W - m.r}" y1="${Y}" y2="${Y}"/><text x="${m.l - 6}" y="${Y + 4}" text-anchor="end">${+v.toFixed(3)}</text>`; }
+    const N = 60, pts = [];
+    for (let i = 0; i <= N; i++) { const q = (p.qMax * i) / N; pts.push(`${x(q).toFixed(1)},${y(sys(q)).toFixed(1)}`); }
+    const ox = x(d.q), oy = y(d.loss.total);
+    const fanLabelY = y(p.pMax * 0.88);
+    const fanLabelX = x(p.qMax * 0.12) + 6;
+    // filter label: where the curve leaves the plot or at its end
+    let lq = p.qMax;
+    for (let i = 0; i <= N; i++) { const q = (p.qMax * i) / N; if (pShow(sys(q)) > pMaxS * 0.96) { lq = (p.qMax * (i - 1)) / N; break; } }
+    const flx = Math.min(x(lq), W - m.r - 4), fly = Math.max(y(sys(lq)), m.t + 12);
+    $("chart").innerHTML = `<div class="legend"><span><i style="background:var(--series-fan)"></i>Fan (straight-line model)</span><span><i style="background:var(--series-filter)"></i>Filter resistance</span></div>
+<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Fan curve and filter resistance; they cross at the working point, ${fmt(qShow(d.q))} ${qU()} at ${fmt(pShow(d.loss.total), pDec())} ${pU()}">
+<defs><clipPath id="plotclip"><rect x="${m.l}" y="${m.t}" width="${W - m.l - m.r}" height="${H - m.t - m.b}"/></clipPath></defs>
+<g class="axis">${g}<text x="${(W + m.l) / 2}" y="${H - 4}" text-anchor="middle">Airflow (${esc(qU().replace("m3", "m³"))})</text><text transform="translate(12 ${(H - m.b + m.t) / 2}) rotate(-90)" text-anchor="middle">Pressure (${esc(pU().replace("H2O", "H₂O"))})</text></g>
+<g clip-path="url(#plotclip)">
+<line x1="${x(0)}" y1="${y(p.pMax)}" x2="${x(p.qMax)}" y2="${y(0)}" stroke="var(--series-fan)" stroke-width="2" stroke-linecap="round"/>
+<polyline points="${pts.join(" ")}" fill="none" stroke="var(--series-filter)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+</g>
+<circle cx="${ox}" cy="${oy}" r="5" fill="var(--ink)" stroke="var(--panel)" stroke-width="2"/>
+<text class="dlabel" x="${ox + 9}" y="${oy - 8}">working point</text>
+<text class="dlabel" x="${fanLabelX}" y="${fanLabelY}">Fan</text>
+<text class="dlabel" x="${flx - 6}" y="${fly + 14}" text-anchor="end">Filter</text>
+<line id="xh" x1="0" x2="0" y1="${m.t}" y2="${H - m.b}" stroke="var(--muted)" stroke-width="1" stroke-dasharray="3 3" visibility="hidden"/>
+<rect id="hit" x="${m.l}" y="${m.t}" width="${W - m.l - m.r}" height="${H - m.t - m.b}" fill="transparent"/>
+</svg><div class="tt" id="tt" hidden></div>`;
+    const svg = $("chart").querySelector("svg"), tt = $("tt"), xh = svg.querySelector("#xh");
+    const move = (ev) => {
+      const r = svg.getBoundingClientRect(), sx = ((ev.clientX - r.left) / r.width) * W;
+      const q = Math.max(0, Math.min(1, (sx - m.l) / (W - m.l - m.r))) * p.qMax;
+      xh.setAttribute("x1", x(q)); xh.setAttribute("x2", x(q)); xh.setAttribute("visibility", "visible");
+      tt.hidden = false;
+      tt.innerHTML = `<b>${qTxt(q).replace(/<\/?span>/g, "")}</b><br><span style="color:var(--series-fan)">━</span> Fan <span>${fmt(pShow(C.fanPressure(p, q)), pDec())}</span><br><span style="color:var(--series-filter)">━</span> Filter <span>${fmt(pShow(sys(q)), pDec())}</span> ${esc(pU().replace("H2O", "H₂O"))}`;
+      const px = (x(q) / W) * r.width;
+      tt.style.left = `${Math.min(px + 12, r.width - tt.offsetWidth)}px`;
+      tt.style.top = `${(m.t / H) * r.height + 24}px`;
+    };
+    svg.querySelector("#hit").addEventListener("pointermove", move);
+    svg.querySelector("#hit").addEventListener("pointerleave", () => { tt.hidden = true; xh.setAttribute("visibility", "hidden"); });
+    const rows = [0, 0.2, 0.4, 0.6, 0.8, 1].map((f) => f * p.qMax);
+    $("curveTable").innerHTML = `<thead><tr><th>Airflow ${esc(qU())}</th><th>Fan ${esc(pU())}</th><th>Filter ${esc(pU())}</th></tr></thead><tbody>`
+      + rows.map((q) => `<tr><td>${fmt(qShow(q))}</td><td>${fmt(pShow(C.fanPressure(p, q)), pDec())}</td><td>${fmt(pShow(sys(q)), pDec())}</td></tr>`).join("") + "</tbody>";
+  }
+
+  function roomTable(p, r) {
+    $("roomNeed").textContent = `The room needs ${fmt(qShow(r.need), 1)} ${qU().replace("m3", "m³")} (${fmt(r.need, 1)} m³/h) for ${fmt(p.airChanges, 1)} air changes per hour.`
+      + (r.best ? "" : " None of the common PC fans reaches that through a filter that fits your printer: lower the air changes, enter a stronger fan (for example an inline duct fan) in “My fan” mode, or use two filters.");
+    const pick = roomPick && r.rows.some((x) => x.preset === roomPick) ? roomPick : r.best;
+    $("options").querySelector("tbody").innerHTML = r.rows.map((row) => {
+      const d = row.design, f = C.FAN_PRESETS.find((x) => x.id === row.preset);
+      const cls = [row.preset === pick ? "sel" : "", row.meets && row.fits ? "" : "no"].join(" ");
+      return `<tr class="${cls}" data-id="${row.preset}" tabindex="0"><td>${f.size} mm ${f.kind.toLowerCase()}${row.preset === r.best ? '<span class="tag">best</span>' : ""}</td>
+<td>${fmt(d.q, 0)}${row.meets ? "" : " ✕"}</td><td>${fmt(d.airChanges, 1)}</td><td>${fmt(d.carbonMass, 2)}</td><td>${fmt(d.outerOD, 0)} × ${fmt(d.height, 0)}</td><td>${row.fits ? "yes" : "no ✕"}</td></tr>`;
+    }).join("");
+    return pick;
+  }
+  $("options").addEventListener("click", (e) => { const tr = e.target.closest("tr[data-id]"); if (tr) { roomPick = tr.dataset.id; update(); } });
+  $("options").addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { const tr = e.target.closest("tr[data-id]"); if (tr) { e.preventDefault(); roomPick = tr.dataset.id; update(); } } });
+
+  // ---- 3D view ---------------------------------------------------------------
+  const host = $("viewer");
+  let view = null;
+  try {
+    if (!window.THREE || !THREE.OrbitControls) throw new Error("3D library missing");
+    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.localClippingEnabled = true;
+    host.prepend(renderer.domElement);
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(30, 1, 1, 10000);
+    const controls = new THREE.OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    scene.add(new THREE.HemisphereLight(0xffffff, 0x444444, 0.75));
+    const sun = new THREE.DirectionalLight(0xffffff, 0.8); sun.position.set(1, 2, 1.5); scene.add(sun);
+    const back = new THREE.DirectionalLight(0xffffff, 0.3); back.position.set(-1.5, -0.5, -1); scene.add(back);
+    const clip = new THREE.Plane(new THREE.Vector3(0, 0, -1), 0);
+    const mat = (c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.55, metalness: 0, side: THREE.DoubleSide, clippingPlanes: [clip] });
+    view = { renderer, scene, camera, controls, clip, mats: { outer: mat(0xd9772e), inner: mat(0xe8b04a), lid: mat(0x8a9a95) }, meshes: {}, framed: "" };
+    const resize = () => { const w = host.clientWidth, h = host.clientHeight; if (w && h) { renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); } };
+    new ResizeObserver(resize).observe(host); resize();
+    (function loop() { controls.update(); renderer.render(scene, camera); requestAnimationFrame(loop); })();
+  } catch (e) {
+    view = null;
+    const msg = document.createElement("p"); msg.className = "noview";
+    msg.textContent = "3D preview unavailable here (WebGL is off or blocked). Figures and STL export still work.";
+    host.append(msg); $("cut").disabled = true; $("layout").disabled = true;
+  }
+  function geometryOf(m) {
+    const mesh = m.getMesh(), np = mesh.numProp, v = mesh.vertProperties, t = mesh.triVerts;
+    const pos = new Float32Array(t.length * 3);
+    for (let i = 0; i < t.length; i++) { const k = t[i] * np; pos[3 * i] = v[k]; pos[3 * i + 1] = v[k + 2]; pos[3 * i + 2] = -v[k + 1]; }
+    const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.BufferAttribute(pos, 3)); g.computeVertexNormals();
+    return g;
+  }
+  function showPart(key, manifold) {
+    if (!view) return;
+    const old = view.meshes[key];
+    if (old) { view.scene.remove(old); old.geometry.dispose(); }
+    view.meshes[key] = new THREE.Mesh(geometryOf(manifold), view.mats[key]);
+    view.scene.add(view.meshes[key]);
+  }
+  function placeParts(d) {
+    if (!view || !d) return;
+    const side = $("layout").checked, gap = 25;
+    const pos = side
+      ? { inner: [-(d.outerOD / 2 + gap + d.inner / 2), 0], outer: [0, 0], lid: [d.outerOD / 2 + gap + d.lidX / 2, 0] }
+      : { inner: [0, C.FIXED.floor], outer: [0, 0], lid: [0, d.height - C.FIXED.groove] };
+    for (const [k, [x, z]] of Object.entries(pos)) if (view.meshes[k]) view.meshes[k].position.set(x, z, 0);
+    const key = `${side}|${fmt(d.outerOD)}|${fmt(d.height)}|${fmt(d.lidX)}`;
+    if (key !== view.framed) {
+      view.framed = key;
+      const w = side ? d.inner + d.outerOD + d.lidX + 2 * gap : Math.max(d.outerOD, d.lidX);
+      const h = side ? d.height : d.assemblyHeight;
+      const cx = side ? (-(d.outerOD / 2 + gap + d.inner) + (d.outerOD / 2 + gap + d.lidX)) / 2 : 0;
+      const cam = view.camera, r = Math.hypot(w / 2, h / 2);
+      const dist = r / Math.sin((cam.fov * Math.PI) / 360) * 1.05;
+      view.controls.target.set(cx, h / 2, 0);
+      cam.position.set(cx + dist * 0.55, h / 2 + dist * 0.38, dist * 0.75);
+      cam.near = dist / 100; cam.far = dist * 10; cam.updateProjectionMatrix();
+    }
+  }
+  const applyCut = () => { if (!view) return; const on = $("cut").checked; for (const m of Object.values(view.mats)) { m.clippingPlanes = on ? [view.clip] : []; m.needsUpdate = true; } };
+  $("cut").addEventListener("change", applyCut);
+  $("layout").addEventListener("change", () => current && placeParts(current.design));
+
+  // ---- update: calculation now, parts after a pause ------------------------------
+  let wasm = null, current = null, timer = null, buildId = 0;
+  function setStatus(text, cls = "") { statusEl.textContent = text; statusEl.className = "status " + cls; }
+  function setSave(on) { for (const id of ["saveAll", "saveOuter", "saveInner", "saveLid"]) $(id).disabled = !on; }
+
+  function update() {
+    const p = readForm();
+    const errs = check(p);
+    if (errs.length) { setStatus("Check the values", "bad"); notes(errs.map((e) => ["bad", e + "."])); setSave(false); buildId++; return; }
+    let q = p;
+    if (p.mode === "room") {
+      const r = C.roomOptions(p);
+      const pick = roomTable(p, r);
+      const f = C.presetFan(pick || "120-sp");
+      q = { ...p, fanShape: "square", fanPreset: pick, innerDiameter: 0, fanSize: f.size, holeSpacing: f.holeSpacing, qMax: f.qMax, pMax: f.pMax };
+    }
+    const d = C.design(q);
+    try { localStorage.setItem("carbonFilter.params", JSON.stringify({ ...p, roomPick })); } catch (e) { /* storage unavailable */ }
+    heroFigs(q, d); dimsTable(q, d, null); chart(q, d);
+    notes(d.notes.length ? d.notes : [["ok", "Meets the contact time and fan working point, and fits your printer."]]);
+    $("assume").textContent = `Sized with typical values for ${C.CARBON_TYPES[q.carbonType].label.toLowerCase()} carbon (void fraction ${C.CARBON_TYPES[q.carbonType].voidFraction}, shape factor ${C.CARBON_TYPES[q.carbonType].sphericity}), air at 20 °C and a straight-line fan curve, which is optimistic by about 10–20 % near the working point. Carbon mass is for filling to the top of the grids, before settling.`;
+    current = { params: q, design: d, parts: null };
+    setSave(false);
+    clearTimeout(timer);
+    const id = ++buildId;
+    if (!wasm) { setStatus("Loading geometry engine…", "busy"); return; }
+    setStatus("Waiting to build parts…", "busy");
+    timer = setTimeout(() => buildParts(id, q, d), 600);
+  }
+
+  // Each part in its own task so the page can repaint between them.
+  function buildParts(id, p, d) {
+    const steps = ["outer", "inner", "lid"], made = {};
+    const t0 = performance.now();
+    let all = null;
+    const next = (i) => {
+      if (id !== buildId) { for (const m of Object.values(made)) m.mesh.delete(); return; }
+      if (i === 0) {
+        setStatus("Building parts…", "busy");
+        requestAnimationFrame(() => setTimeout(() => {
+          if (id !== buildId) return;
+          try { all = FP.buildParts(wasm, WT, p, d); }
+          catch (e) { setStatus("Build failed", "bad"); notes([["bad", String(e.message || e)]]); return; }
+          next(1);
+        }, 0));
+        return;
+      }
+      if (i <= steps.length) {
+        const k = steps[i - 1];
+        made[k] = all[k];
+        showPart(k, all[k].mesh);
+        setTimeout(() => next(i + 1), 0);
+        return;
+      }
+      if (current && current.parts) for (const part of Object.values(current.parts)) part.mesh.delete();
+      current.parts = made;
+      placeParts(d); applyCut();
+      dimsTable(p, d, made);
+      const bad = Object.entries(made).filter(([, v]) => v.stats.status !== "NoError" || v.stats.genus < 0).map(([k]) => k);
+      if (bad.length) notes([...d.notes, ["bad", `Not a clean solid: ${bad.join(", ")}. Change a value and try again.`]]);
+      setStatus(`Parts built in ${((performance.now() - t0) / 1000).toFixed(1)} s`);
+      setSave(true);
+    };
+    next(0);
+  }
+
+  // ---- download ----------------------------------------------------------------
+  const downloadsReady = (window.claude && typeof window.claude.use === "function") ? window.claude.use("downloads").catch(() => null) : Promise.resolve(null);
+  function crc32(bytes) {
+    let c, crc = -1;
+    for (let i = 0; i < bytes.length; i++) { c = (crc ^ bytes[i]) & 0xff; for (let k = 0; k < 8; k++) c = c & 1 ? (c >>> 1) ^ 0xedb88320 : c >>> 1; crc = (crc >>> 8) ^ c; }
+    return (crc ^ -1) >>> 0;
+  }
+  function zip(files) {                    // store-only zip
+    const enc = new TextEncoder(), parts = [], central = [];
+    let offset = 0;
+    for (const f of files) {
+      const name = enc.encode(f.name), data = f.data, crc = crc32(data);
+      const h = new DataView(new ArrayBuffer(30));
+      h.setUint32(0, 0x04034b50, true); h.setUint16(4, 20, true); h.setUint32(14, crc, true);
+      h.setUint32(18, data.length, true); h.setUint32(22, data.length, true); h.setUint16(26, name.length, true);
+      parts.push(new Uint8Array(h.buffer), name, data);
+      const c = new DataView(new ArrayBuffer(46));
+      c.setUint32(0, 0x02014b50, true); c.setUint16(4, 20, true); c.setUint16(6, 20, true); c.setUint32(16, crc, true);
+      c.setUint32(20, data.length, true); c.setUint32(24, data.length, true); c.setUint16(28, name.length, true); c.setUint32(42, offset, true);
+      central.push(new Uint8Array(c.buffer), name);
+      offset += 30 + name.length + data.length;
+    }
+    const size = central.reduce((a, b) => a + b.length, 0);
+    const e = new DataView(new ArrayBuffer(22));
+    e.setUint32(0, 0x06054b50, true); e.setUint16(8, files.length, true); e.setUint16(10, files.length, true);
+    e.setUint32(12, size, true); e.setUint32(16, offset, true);
+    return new Blob([...parts, ...central, new Uint8Array(e.buffer)], { type: "application/zip" });
+  }
+  function sheet(p, d) {
+    const L = [];
+    const f = (v, n = 1) => fmt(v, n);
+    L.push("Carbon filter design", "Generated by Carbon Filter Designer", "");
+    L.push("FAN");
+    L.push(p.fanShape === "round" ? `  Round collar for a Ø${p.fanSize} mm spigot` : `  ${p.fanSize} mm square fan, screw holes ${p.holeSpacing} mm apart`);
+    L.push(`  Max airflow ${f(p.qMax)} m³/h (${f(p.qMax / C.FLOW_UNITS.CFM)} CFM), static pressure ${f(p.pMax)} Pa (${f(p.pMax / C.PRESSURE_UNITS.mmH2O, 2)} mmH2O)`, "");
+    L.push("PERFORMANCE (calculated)");
+    L.push(`  Airflow through the filter  ${f(d.q)} m³/h (${f(d.q / C.FLOW_UNITS.CFM)} CFM), ${Math.round(100 * d.fanLoad)} % of free air`);
+    L.push(`  Pressure drop               ${f(d.loss.total)} Pa (bed ${f(d.loss.bed)}, grids ${f(d.loss.grids)}, fan inlet ${f(d.loss.inlet)}${d.loss.duct ? `, duct ${f(d.loss.duct)}` : ""})`);
+    L.push(`  Contact time                ${f(d.ebct, 2)} s (target ${p.ebct} s)`);
+    if (p.roomVolume > 0) L.push(`  Room ${f(p.roomVolume, 2)} m³: ${f(d.airChanges)} air changes per hour`);
+    L.push("", "CARBON");
+    L.push(`  ${C.CARBON_TYPES[p.carbonType].label}, ${p.granule} mm, bulk density ${p.bulkDensity} kg/m³`);
+    L.push(`  ${f(d.fillVolume, 2)} L ≈ ${f(d.carbonMass, 2)} kg to fill the grids to the top`, "");
+    L.push("PARTS (mm, print upright, no supports)");
+    const g = (k) => current.parts ? ` — ${f(current.parts[k].stats.volume / 1000)} cm³ ≈ ${f(current.parts[k].stats.volume / 1000 * PETG, 0)} g PETG` : "";
+    L.push(`  Outer grid  Ø${f(d.outerOD)} × ${f(d.height, 0)}, floor ${C.FIXED.floor}, socket ring for the inner grid${g("outer")}`);
+    L.push(`  Inner grid  Ø${f(d.inner)} × ${f(d.height - C.FIXED.floor, 0)}, inside Ø${f(d.innerID)}${g("inner")}`);
+    L.push(`  Lid         ${f(d.lidX)} wide × ${f(d.lidZ, 0)} tall, grooves ${C.FIXED.groove} deep${p.fanShape === "round" ? "" : `, pilot holes Ø${C.FIXED.pilotHole} for M4 self-tapping screws`}${g("lid")}`);
+    L.push(`  Carbon bed  Ø${f(d.outerBedD, 0)} / Ø${f(d.inner, 0)}, depth ${f(d.depth, 0)}, perforated height ${f(d.hZone, 0)}, closed band at the top ${d.topBand}`);
+    L.push(`  Grid lattice  line ${p.lineWidth}, max gap ${f(d.gap, 2)}, ${p.wavesPerCm} waves/cm, band ${p.bandHeight}`, "");
+    if (d.notes.length) { L.push("NOTES"); for (const [, t] of d.notes) L.push(`  - ${t}`); L.push(""); }
+    L.push("ASSEMBLY");
+    L.push("  1. Put the inner grid into the ring on the outer grid's floor (a bead of silicone seals it).");
+    L.push("  2. Fill carbon between the grids to the top; tap the side to settle it, and top it up.");
+    L.push("  3. Put foam gasket tape into both grooves under the lid and press the lid on.");
+    L.push("  4. Screw the fan onto the lid so it blows away from the filter (pulls air through it).", "");
+    L.push("Calculated with typical carbon properties and a straight-line fan curve. Real fans and carbons differ.");
+    return L.join("\n") + "\n";
+  }
+  async function save(which) {
+    if (!current || !current.parts) return;
+    const p = current.params, d = current.design;
+    const base = `carbon_filter_${p.fanShape === "round" ? "round" : ""}${p.fanSize}mm`;
+    const stl = (k) => new Uint8Array(WT.toSTL(current.parts[k].mesh));
+    const names = { outer: "outer_grid", inner: "inner_grid", lid: "lid" };
+    const dl = await downloadsReady;
+    try {
+      let blob, filename;
+      if (which === "all" || dl) {
+        const keys = which === "all" ? ["outer", "inner", "lid"] : [which];
+        const files = keys.map((k) => ({ name: `${base}_${names[k]}.stl`, data: stl(k) }));
+        files.push({ name: `${base}_design.txt`, data: new TextEncoder().encode(sheet(p, d)) });
+        files.push({ name: `${base}_settings.json`, data: new TextEncoder().encode(JSON.stringify({ params: p, design: { ...d, notes: d.notes.map((n) => n[1]) } }, null, 2)) });
+        blob = zip(files); filename = which === "all" ? `${base}.zip` : `${base}_${names[which]}.zip`;
+      } else {
+        blob = new Blob([stl(which)], { type: "model/stl" }); filename = `${base}_${names[which]}.stl`;
+      }
+      if (dl) { await dl.save({ filename, data: blob }); $("savehint").textContent = "Saved."; return; }
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob); a.download = filename;
+      document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    } catch (e) {
+      $("savehint").textContent = e && e.code === "declined" ? "Download cancelled." : `Could not save: ${(e && e.message) || e}`;
+    }
+  }
+  $("saveAll").addEventListener("click", () => save("all"));
+  $("saveOuter").addEventListener("click", () => save("outer"));
+  $("saveInner").addEventListener("click", () => save("inner"));
+  $("saveLid").addEventListener("click", () => save("lid"));
+
+  // ---- start -------------------------------------------------------------------
+  update();
+  (async () => {
+    try {
+      const b64 = $("wasm-b64").textContent.trim();
+      const bin = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+      wasm = await window.ManifoldModule({ wasmBinary: bin.buffer });
+      wasm.setup();
+      update();
+    } catch (e) {
+      setStatus("Geometry engine failed to load", "bad");
+      notes([["bad", `WebAssembly could not start here (${(e && e.message) || e}). Download the designer as one HTML file and open it in a browser.`]]);
+    }
+  })();
+})();
+</script>
