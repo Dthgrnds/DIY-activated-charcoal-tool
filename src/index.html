@@ -107,6 +107,7 @@ th:first-child, td:first-child { text-align: left }
 td { font-family: var(--font-data); font-size: 12.5px }
 td:first-child { font-family: var(--font-body); font-size: 13px }
 .scroll { overflow-x: auto }
+#dims td:nth-child(3) { white-space: normal; font-size: 12px; color: var(--muted) }
 #options tbody tr { cursor: pointer }
 #options tbody tr:hover { background: var(--bg) }
 #options tbody tr.sel { background: var(--ok-bg) }
@@ -131,7 +132,7 @@ td:first-child { font-family: var(--font-body); font-size: 13px }
 <div class="wrap">
   <header>
     <h1>Carbon Filter Designer</h1>
-    <p>Design a 3D-printable radial activated-carbon filter: air passes a ring of carbon between two wave-lattice grids and leaves through a fan on the lid. Start from your fan, or from the room you want to clean.</p>
+    <p>Design a 3D-printable radial activated-carbon filter: air passes a ring of carbon between two perforated walls (printed wave-lattice grids or ready-made wire mesh) and leaves through a fan on the lid. Start from your fan, or from the room you want to clean.</p>
   </header>
 
   <form class="panel" id="params" autocomplete="off" novalidate>
@@ -168,11 +169,23 @@ td:first-child { font-family: var(--font-body); font-size: 13px }
     </fieldset>
 
     <fieldset>
+      <h2>Walls</h2>
+      <div class="row wide"><label for="wall">Walls</label><select id="wall"><option value="lattice">Printed wave lattice</option><option value="mesh">Ready-made wire mesh</option></select></div>
+      <p class="tip" id="walltip"></p>
+      <div id="meshSet" style="display:grid;gap:8px">
+        <div class="row"><label for="meshAperture">Mesh opening <span class="unit">mm</span><small>Hole size, e.g. 1 for 1 × 1 mm mesh.</small></label><input id="meshAperture" type="text" inputmode="decimal" data-step="0.1"></div>
+        <div class="row"><label for="meshWire">Wire diameter <span class="unit">mm</span><small>From the seller; 0.2–0.5 is typical.</small></label><input id="meshWire" type="text" inputmode="decimal" data-step="0.05"></div>
+        <div class="row"><label for="meshOverlap">Seam overlap <span class="unit">mm</span><small>Extra length where the rolled mesh overlaps itself.</small></label><input id="meshOverlap" type="text" inputmode="decimal" data-step="1"></div>
+        <div class="row"><label for="meshMaxHeight">Max mesh height <span class="unit">mm</span><small>Tallest tube you can cut: your sheet or roll width.</small></label><input id="meshMaxHeight" type="text" inputmode="decimal" data-step="10"></div>
+      </div>
+    </fieldset>
+
+    <fieldset>
       <h2>Sizing</h2>
       <div class="row"><label for="ebct">Contact time <span class="unit">s</span><small>Time the air spends in the carbon.</small></label><input id="ebct" type="text" inputmode="decimal" data-step="0.05"></div>
       <div class="row"><label for="fanLoad">Fan working point <span class="unit">%</span><small>Flow through the filter, as a share of the fan's free-air flow.</small></label><input id="fanLoad" type="text" inputmode="decimal" data-step="5"></div>
       <div class="row"><label for="bedDepth">Bed depth <span class="unit">mm</span><small>Radial thickness of the carbon. Empty = auto.</small></label><input id="bedDepth" type="text" inputmode="decimal" data-step="5" placeholder="auto"></div>
-      <div class="row"><label for="innerDiameter">Inner diameter <span class="unit">mm</span><small>Inner grid, outside. Empty = auto.</small></label><input id="innerDiameter" type="text" inputmode="decimal" data-step="5" placeholder="auto"></div>
+      <div class="row"><label for="innerDiameter">Inner diameter <span class="unit">mm</span><small>Carbon bed, inside. Empty = auto.</small></label><input id="innerDiameter" type="text" inputmode="decimal" data-step="5" placeholder="auto"></div>
     </fieldset>
 
     <fieldset>
@@ -190,7 +203,7 @@ td:first-child { font-family: var(--font-body); font-size: 13px }
       </fieldset>
     </details>
 
-    <details class="adv">
+    <details class="adv" id="latticeSet">
       <summary>Grid lattice</summary>
       <fieldset>
         <div class="row"><label for="lineWidth">Line width <span class="unit">mm</span><small>Multiple of your extrusion width.</small></label><input id="lineWidth" type="text" inputmode="decimal" data-step="0.1"></div>
@@ -213,7 +226,7 @@ td:first-child { font-family: var(--font-body); font-size: 13px }
         <label class="toggle" for="layout"><input type="checkbox" id="layout"> Parts side by side</label>
         <label class="toggle" for="cut"><input type="checkbox" id="cut" checked> Half section</label>
       </div>
-      <div class="legend3d" aria-hidden="true"><span><i style="background:#d9772e"></i>Outer grid</span><span><i style="background:#e8b04a"></i>Inner grid</span><span><i style="background:#8a9a95"></i>Lid</span></div>
+      <div class="legend3d" id="legend3d" aria-hidden="true"></div>
     </div>
 
     <div class="panel readout" id="roomPanel" hidden>
@@ -241,12 +254,10 @@ td:first-child { font-family: var(--font-body); font-size: 13px }
       </div>
       <div class="actions">
         <button type="button" class="primary" id="saveAll" disabled>Download all (.zip)</button>
-        <button type="button" id="saveOuter" disabled>Outer grid STL</button>
-        <button type="button" id="saveInner" disabled>Inner grid STL</button>
-        <button type="button" id="saveLid" disabled>Lid STL</button>
+        <span id="saveParts" style="display:contents"></span>
         <span class="hint" id="savehint"></span>
       </div>
-      <p class="explain">Print every part upright as shown, no supports. Fill the carbon between the grids up to their top, put a strip of foam gasket tape into both grooves under the lid, and press the lid on. The fan pulls air out through the lid.</p>
+      <p class="explain" id="howto"></p>
       <p class="explain" id="assume"></p>
     </div>
   </section>
@@ -296,7 +307,7 @@ window.__loaded = {};
   // ---- form ----------------------------------------------------------------
   const NUM = ["fanSize", "holeSpacing", "qMax", "pMax", "roomVolume", "airChanges", "granule", "bulkDensity", "ebct", "fanLoad",
     "bedDepth", "innerDiameter", "printerX", "printerY", "printerZ", "ductLength", "ductDiameter",
-    "lineWidth", "maxGap", "wavesPerCm", "bandHeight", "pointsPerWave"];
+    "lineWidth", "maxGap", "wavesPerCm", "bandHeight", "pointsPerWave", "meshAperture", "meshWire", "meshOverlap", "meshMaxHeight"];
   const OPTIONAL = new Set(["roomVolume", "bedDepth", "innerDiameter", "maxGap"]);   // empty = 0 (none / auto)
   const fill = (sel, entries) => { $(sel).innerHTML = entries.map(([v, t]) => `<option value="${esc(v)}">${esc(t)}</option>`).join(""); };
   fill("fanPreset", [...C.FAN_PRESETS.map((f) => [f.id, `${f.size} mm ${f.kind.toLowerCase()} (${f.cfm} CFM, ${f.mmH2O} mmH₂O)`]),
@@ -333,7 +344,7 @@ window.__loaded = {};
     return v;
   }
   function readForm() {
-    const p = { mode: mode(), fanPreset: $("fanPreset").value, carbonType: $("carbonType").value };
+    const p = { mode: mode(), fanPreset: $("fanPreset").value, carbonType: $("carbonType").value, wall: $("wall").value };
     p.fanShape = p.fanPreset === "round" ? "round" : "square";
     for (const k of NUM) p[k] = fromField(k);
     p.pointsPerWave = Math.round(p.pointsPerWave);
@@ -343,7 +354,7 @@ window.__loaded = {};
   function fillForm(p) {
     document.querySelector(`input[name=mode][value=${p.mode === "room" ? "room" : "fan"}]`).checked = true;
     if (p.units) { $("qUnit").value = p.units.q; $("pUnit").value = p.units.p; $("vUnit").value = p.units.v; $("acUnit").value = p.units.ac; }
-    $("fanPreset").value = p.fanPreset; $("carbonType").value = p.carbonType;
+    $("fanPreset").value = p.fanPreset; $("carbonType").value = p.carbonType; $("wall").value = p.wall || "lattice";
     for (const k of NUM) $(k).value = toField(k, p[k]);
     modeUI();
   }
@@ -386,7 +397,11 @@ window.__loaded = {};
   });
   $("carbonType").addEventListener("change", () => { $("bulkDensity").value = C.CARBON_TYPES[$("carbonType").value].bulkDensity; });
   function modeUI() {
-    const room = mode() === "room", round = $("fanPreset").value === "round";
+    const room = mode() === "room", round = $("fanPreset").value === "round", mesh = $("wall").value === "mesh";
+    $("meshSet").hidden = !mesh; $("latticeSet").hidden = mesh;
+    $("walltip").textContent = mesh
+      ? "Cut two pieces of mesh, roll them into tubes and glue them into printed slots: a base, a top ring on each tube and the lid. Only the short parts are printed, so the filter can be taller than your printer."
+      : "Both walls are printed as wave-lattice grids that hold the carbon back. Their height is limited by your printer.";
     $("fanset").hidden = room;
     $("roomOpt").hidden = room;
     $("roomPanel").hidden = !room;
@@ -398,6 +413,7 @@ window.__loaded = {};
       : "Enter your fan's data-sheet values. The filter is sized for them; add a room to see how often it cleans the air.";
   }
   document.querySelectorAll("input[name=mode]").forEach((r) => r.addEventListener("change", modeUI));
+  $("wall").addEventListener("change", modeUI);
 
   // arrow keys step a value
   document.querySelectorAll("input[data-step]").forEach((el) => el.addEventListener("keydown", (e) => {
@@ -459,21 +475,33 @@ window.__loaded = {};
   }
   function dimsTable(p, d, built) {
     const g = (k) => built && built[k] ? `${fmt(built[k].stats.volume / 1000 * PETG, 0)} g` : "";
-    const rows = [
-      ["Outer grid", `Ø ${fmt(d.outerOD)} × ${fmt(d.height, 0)}`, g("outer")],
-      ["Inner grid", `Ø ${fmt(d.inner)} × ${fmt(d.height - C.FIXED.floor, 0)}`, g("inner")],
+    const F = C.FIXED, m = d.mesh;
+    const rows = m ? [
+      ["Base", `Ø ${fmt(d.outerOD)} × ${fmt(F.meshFloor + F.slotDepth, 0)}`, g("base")],
+      ["Outer top ring", `Ø ${fmt(2 * m.outerRing[1])} × ${fmt(F.ringCeiling + d.topBand, 0)}`, g("outerRing")],
+      ["Inner top ring", `Ø ${fmt(2 * m.innerRing[1])} × ${fmt(F.ringCeiling + d.topBand, 0)}`, g("innerRing")],
       ["Lid with fan frame", `${fmt(d.lidX)} × ${fmt(d.lidZ, 0)} tall`, g("lid")],
+      ["Outer mesh, cut", `${fmt(m.outer.length, 0)} × ${fmt(m.height, 0)}`, `rolls to Ø ${fmt(m.outer.diameter)}`],
+      ["Inner mesh, cut", `${fmt(m.inner.length, 0)} × ${fmt(m.height, 0)}`, `rolls to Ø ${fmt(m.inner.diameter)}`],
+      ["Mesh slots", `${fmt(m.slotWidth, 1)} wide`, `${fmt(m.slotDepth, 0)} deep`],
+      ["Mesh openings", `${fmt(d.gap, 1)}`, `${Math.round(100 * m.open)} % open`],
+    ] : [
+      ["Outer grid", `Ø ${fmt(d.outerOD)} × ${fmt(d.height, 0)}`, g("outer")],
+      ["Inner grid", `Ø ${fmt(d.inner)} × ${fmt(d.height - F.floor, 0)}`, g("inner")],
+      ["Lid with fan frame", `${fmt(d.lidX)} × ${fmt(d.lidZ, 0)} tall`, g("lid")],
+      ["Grid openings", `${fmt(d.gap, 1)}`, `walls ${fmt(d.wallDepth, 1)} deep`],
+    ];
+    rows.push(
       ["Carbon bed Ø", `${fmt(d.outerBedD, 0)} / ${fmt(d.inner, 0)}`, `depth ${fmt(d.depth, 0)}${d.autoDepth ? " (auto)" : ""}`],
       ["Perforated height", `${fmt(d.hZone, 0)}`, `${d.zoneLoad >= d.zoneEbct ? "set by fan working point" : "set by contact time"}`],
       ["Closed band at top", `${fmt(d.topBand, 0)}`, "carbon settling"],
-      ["Inner grid inside Ø", `${fmt(d.innerID)}`, ""],
-      ["Grid openings", `${fmt(d.gap, 1)}`, `walls ${fmt(d.wallDepth, 1)} deep`],
+      ["Inner tube inside Ø", `${fmt(d.innerID)}`, ""],
       ["Assembled height", `${fmt(d.assemblyHeight, 0)}`, "without fan"],
-    ];
+    );
     $("dims").querySelector("tbody").innerHTML = rows.map((r) => `<tr><td>${r[0]}</td><td>${r[1]}</td><td>${r[2]}</td></tr>`).join("")
-      + `<tr><td colspan="3" style="text-align:left;color:var(--muted);font-family:var(--font-body);font-size:12px;border:0">mm; weights in PETG once the parts are built</td></tr>`;
+      + `<tr><td colspan="3" style="text-align:left;color:var(--muted);font-family:var(--font-body);font-size:12px;border:0">mm; weights in PETG once the parts are built${m ? "; mesh pieces include the seam overlap" : ""}</td></tr>`;
     const l = d.loss;
-    $("loss").querySelector("tbody").innerHTML = [["Carbon bed", l.bed], ["Grids", l.grids], ["Into the fan", l.inlet], ...(l.duct > 0 ? [["Duct", l.duct]] : []), ["Total at working point", l.total]]
+    $("loss").querySelector("tbody").innerHTML = [["Carbon bed", l.bed], [d.mesh ? "Mesh" : "Grids", l.grids], ["Into the fan", l.inlet], ...(l.duct > 0 ? [["Duct", l.duct]] : []), ["Total at working point", l.total]]
       .map(([k, v]) => `<tr><td>${k}</td><td>${pTxt(v)}</td></tr>`).join("");
   }
   function notes(list) {
@@ -568,7 +596,9 @@ window.__loaded = {};
     const back = new THREE.DirectionalLight(0xffffff, 0.3); back.position.set(-1.5, -0.5, -1); scene.add(back);
     const clip = new THREE.Plane(new THREE.Vector3(0, 0, -1), 0);
     const mat = (c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.55, metalness: 0, side: THREE.DoubleSide, clippingPlanes: [clip] });
-    view = { renderer, scene, camera, controls, clip, mats: { outer: mat(0xd9772e), inner: mat(0xe8b04a), lid: mat(0x8a9a95) }, meshes: {}, framed: "" };
+    const meshMat = new THREE.MeshStandardMaterial({ color: 0x9aa3a8, roughness: 0.4, metalness: 0.5, transparent: true, opacity: 0.35, side: THREE.DoubleSide, clippingPlanes: [clip], depthWrite: false });
+    view = { renderer, scene, camera, controls, clip, meshMat, tubes: [], meshes: {}, framed: "",
+      mats: { outer: mat(0xd9772e), inner: mat(0xe8b04a), base: mat(0xd9772e), outerRing: mat(0xe0913f), innerRing: mat(0xe8b04a), lid: mat(0x8a9a95) } };
     const resize = () => { const w = host.clientWidth, h = host.clientHeight; if (w && h) { renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); } };
     new ResizeObserver(resize).observe(host); resize();
     (function loop() { controls.update(); renderer.render(scene, camera); requestAnimationFrame(loop); })();
@@ -592,19 +622,39 @@ window.__loaded = {};
     view.meshes[key] = new THREE.Mesh(geometryOf(manifold), view.mats[key]);
     view.scene.add(view.meshes[key]);
   }
-  function placeParts(d) {
-    if (!view || !d) return;
-    const side = $("layout").checked, gap = 25;
-    const pos = side
-      ? { inner: [-(d.outerOD / 2 + gap + d.inner / 2), 0], outer: [0, 0], lid: [d.outerOD / 2 + gap + d.lidX / 2, 0] }
-      : { inner: [0, C.FIXED.floor], outer: [0, 0], lid: [0, d.height - C.FIXED.groove] };
-    for (const [k, [x, z]] of Object.entries(pos)) if (view.meshes[k]) view.meshes[k].position.set(x, z, 0);
-    const key = `${side}|${fmt(d.outerOD)}|${fmt(d.height)}|${fmt(d.lidX)}`;
+  // Assembled: parts where they sit (mesh tubes drawn see-through).
+  // Side by side: every part in its print orientation, in a row.
+  function placeParts(d, parts) {
+    if (!view || !d || !parts) return;
+    const side = $("layout").checked, gap = 25, place = FP.placement(current.params, d);
+    for (const t of view.tubes) { view.scene.remove(t); t.geometry.dispose(); }
+    view.tubes = [];
+    let x = 0, w = 0, h = 0;
+    const widths = Object.fromEntries(Object.entries(parts).map(([k, v]) => [k, v.stats.bbox.max[0] - v.stats.bbox.min[0]]));
+    const rowW = Object.values(widths).reduce((a, b) => a + b, 0) + gap * (Object.keys(widths).length - 1);
+    for (const [k, v] of Object.entries(parts)) {
+      const m = view.meshes[k]; if (!m) continue;
+      if (side) {
+        m.rotation.set(0, 0, 0); m.position.set(x + widths[k] / 2 - rowW / 2, 0, 0);
+        x += widths[k] + gap; h = Math.max(h, v.stats.bbox.max[2]);
+      } else {
+        const pl = place[k];
+        m.rotation.set(pl.flip ? Math.PI : 0, 0, 0); m.position.set(0, pl.z, 0);
+      }
+    }
+    if (side) w = rowW;
+    else {
+      w = Math.max(d.outerOD, d.lidX); h = d.assemblyHeight;
+      if (d.mesh) for (const r of [d.mesh.outer.diameter / 2, d.mesh.inner.diameter / 2]) {
+        const t = new THREE.Mesh(new THREE.CylinderGeometry(r, r, d.mesh.height, 96, 1, true), view.meshMat);
+        t.position.set(0, C.FIXED.meshFloor + d.mesh.height / 2, 0);
+        view.scene.add(t); view.tubes.push(t);
+      }
+    }
+    const key = `${side}|${fmt(w)}|${fmt(h)}`;
     if (key !== view.framed) {
       view.framed = key;
-      const w = side ? d.inner + d.outerOD + d.lidX + 2 * gap : Math.max(d.outerOD, d.lidX);
-      const h = side ? d.height : d.assemblyHeight;
-      const cx = side ? (-(d.outerOD / 2 + gap + d.inner) + (d.outerOD / 2 + gap + d.lidX)) / 2 : 0;
+      const cx = 0;
       const cam = view.camera, r = Math.hypot(w / 2, h / 2);
       const dist = r / Math.sin((cam.fov * Math.PI) / 360) * 1.05;
       view.controls.target.set(cx, h / 2, 0);
@@ -612,14 +662,26 @@ window.__loaded = {};
       cam.near = dist / 100; cam.far = dist * 10; cam.updateProjectionMatrix();
     }
   }
-  const applyCut = () => { if (!view) return; const on = $("cut").checked; for (const m of Object.values(view.mats)) { m.clippingPlanes = on ? [view.clip] : []; m.needsUpdate = true; } };
+  const applyCut = () => { if (!view) return; const on = $("cut").checked; for (const m of [...Object.values(view.mats), view.meshMat]) { m.clippingPlanes = on ? [view.clip] : []; m.needsUpdate = true; } };
   $("cut").addEventListener("change", applyCut);
-  $("layout").addEventListener("change", () => current && placeParts(current.design));
+  $("layout").addEventListener("change", () => current && current.parts && placeParts(current.design, current.parts));
 
   // ---- update: calculation now, parts after a pause ------------------------------
-  let wasm = null, current = null, timer = null, buildId = 0;
+  let wasm = null, current = null, timer = null, buildId = 0, shown = null;
   function setStatus(text, cls = "") { statusEl.textContent = text; statusEl.className = "status " + cls; }
-  function setSave(on) { for (const id of ["saveAll", "saveOuter", "saveInner", "saveLid"]) $(id).disabled = !on; }
+  function setSave(on) { $("saveAll").disabled = !on; $("saveParts").querySelectorAll("button").forEach((b) => (b.disabled = !on)); }
+  // part buttons and 3D legend follow the wall type
+  let partKeys = "";
+  function partUI(d) {
+    const keys = d.mesh ? ["base", "outerRing", "innerRing", "lid"] : ["outer", "inner", "lid"];
+    if (keys.join() === partKeys) return;
+    partKeys = keys.join();
+    $("saveParts").innerHTML = keys.map((k) => `<button type="button" data-part="${k}" disabled>${FP.PART_LABELS[k]} STL</button>`).join("");
+    const col = { outer: "#d9772e", inner: "#e8b04a", base: "#d9772e", outerRing: "#e0913f", innerRing: "#e8b04a", lid: "#8a9a95" };
+    $("legend3d").innerHTML = keys.map((k) => `<span><i style="background:${col[k]}"></i>${FP.PART_LABELS[k]}</span>`).join("") + (d.mesh ? `<span><i style="background:#9aa3a8;opacity:.6"></i>Mesh</span>` : "");
+    if (view) for (const k of Object.keys(view.meshes)) if (!keys.includes(k)) { view.scene.remove(view.meshes[k]); view.meshes[k].geometry.dispose(); delete view.meshes[k]; }
+  }
+  $("saveParts").addEventListener("click", (e) => { const b = e.target.closest("button[data-part]"); if (b) save(b.dataset.part); });
 
   function update() {
     const p = readForm();
@@ -634,9 +696,13 @@ window.__loaded = {};
     }
     const d = C.design(q);
     try { localStorage.setItem("carbonFilter.params", JSON.stringify({ ...p, roomPick })); } catch (e) { /* storage unavailable */ }
+    partUI(d);
     heroFigs(q, d); dimsTable(q, d, null); chart(q, d);
+    $("howto").textContent = d.mesh
+      ? "Print the base and the lid as shown, and both top rings upside down (closed side on the bed); no supports. Glue the rolled mesh tubes into the base, push a top ring onto each tube and glue it, fill the carbon, put foam gasket tape into both grooves under the lid and press the lid on. The fan pulls air out through the lid."
+      : "Print every part upright as shown, no supports. Fill the carbon between the grids up to their top, put a strip of foam gasket tape into both grooves under the lid, and press the lid on. The fan pulls air out through the lid.";
     notes(d.notes.length ? d.notes : [["ok", "Meets the contact time and fan working point, and fits your printer."]]);
-    $("assume").textContent = `Sized with typical values for ${C.CARBON_TYPES[q.carbonType].label.toLowerCase()} carbon (void fraction ${C.CARBON_TYPES[q.carbonType].voidFraction}, shape factor ${C.CARBON_TYPES[q.carbonType].sphericity}), air at 20 °C and a straight-line fan curve, which is optimistic by about 10–20 % near the working point. Carbon mass is for filling to the top of the grids, before settling.`;
+    $("assume").textContent = `Sized with typical values for ${C.CARBON_TYPES[q.carbonType].label.toLowerCase()} carbon (void fraction ${C.CARBON_TYPES[q.carbonType].voidFraction}, shape factor ${C.CARBON_TYPES[q.carbonType].sphericity}), air at 20 °C and a straight-line fan curve, which is optimistic by about 10–20 % near the working point. Carbon mass is for filling to the top of the walls, before settling.${d.mesh ? ` Mesh resistance from its open area (${Math.round(100 * d.mesh.open)} %).` : ""}`;
     current = { params: q, design: d, parts: null };
     setSave(false);
     clearTimeout(timer);
@@ -648,7 +714,8 @@ window.__loaded = {};
 
   // Each part in its own task so the page can repaint between them.
   function buildParts(id, p, d) {
-    const steps = ["outer", "inner", "lid"], made = {};
+    let steps = [];
+    const made = {};
     const t0 = performance.now();
     let all = null;
     const next = (i) => {
@@ -657,7 +724,7 @@ window.__loaded = {};
         setStatus("Building parts…", "busy");
         requestAnimationFrame(() => setTimeout(() => {
           if (id !== buildId) return;
-          try { all = FP.buildParts(wasm, WT, p, d); }
+          try { all = FP.buildParts(wasm, WT, p, d); steps = Object.keys(all); }
           catch (e) { setStatus("Build failed", "bad"); notes([["bad", String(e.message || e)]]); return; }
           next(1);
         }, 0));
@@ -670,9 +737,9 @@ window.__loaded = {};
         setTimeout(() => next(i + 1), 0);
         return;
       }
-      if (current && current.parts) for (const part of Object.values(current.parts)) part.mesh.delete();
-      current.parts = made;
-      placeParts(d); applyCut();
+      if (shown) for (const part of Object.values(shown)) part.mesh.delete();
+      shown = made; current.parts = made;
+      placeParts(d, made); applyCut();
       dimsTable(p, d, made);
       const bad = Object.entries(made).filter(([, v]) => v.stats.status !== "NoError" || v.stats.genus < 0).map(([k]) => k);
       if (bad.length) notes([...d.notes, ["bad", `Not a clean solid: ${bad.join(", ")}. Change a value and try again.`]]);
@@ -719,39 +786,62 @@ window.__loaded = {};
     L.push(`  Max airflow ${f(p.qMax)} m³/h (${f(p.qMax / C.FLOW_UNITS.CFM)} CFM), static pressure ${f(p.pMax)} Pa (${f(p.pMax / C.PRESSURE_UNITS.mmH2O, 2)} mmH2O)`, "");
     L.push("PERFORMANCE (calculated)");
     L.push(`  Airflow through the filter  ${f(d.q)} m³/h (${f(d.q / C.FLOW_UNITS.CFM)} CFM), ${Math.round(100 * d.fanLoad)} % of free air`);
-    L.push(`  Pressure drop               ${f(d.loss.total)} Pa (bed ${f(d.loss.bed)}, grids ${f(d.loss.grids)}, fan inlet ${f(d.loss.inlet)}${d.loss.duct ? `, duct ${f(d.loss.duct)}` : ""})`);
+    L.push(`  Pressure drop               ${f(d.loss.total)} Pa (bed ${f(d.loss.bed)}, ${d.mesh ? "mesh" : "grids"} ${f(d.loss.grids)}, fan inlet ${f(d.loss.inlet)}${d.loss.duct ? `, duct ${f(d.loss.duct)}` : ""})`);
     L.push(`  Contact time                ${f(d.ebct, 2)} s (target ${p.ebct} s)`);
     if (p.roomVolume > 0) L.push(`  Room ${f(p.roomVolume, 2)} m³: ${f(d.airChanges)} air changes per hour`);
     L.push("", "CARBON");
     L.push(`  ${C.CARBON_TYPES[p.carbonType].label}, ${p.granule} mm, bulk density ${p.bulkDensity} kg/m³`);
-    L.push(`  ${f(d.fillVolume, 2)} L ≈ ${f(d.carbonMass, 2)} kg to fill the grids to the top`, "");
-    L.push("PARTS (mm, print upright, no supports)");
+    L.push(`  ${f(d.fillVolume, 2)} L ≈ ${f(d.carbonMass, 2)} kg to fill the walls to the top`, "");
+    L.push(`PARTS (mm, no supports${d.mesh ? "" : ", print upright"})`);
     const g = (k) => current.parts ? ` — ${f(current.parts[k].stats.volume / 1000)} cm³ ≈ ${f(current.parts[k].stats.volume / 1000 * PETG, 0)} g PETG` : "";
-    L.push(`  Outer grid  Ø${f(d.outerOD)} × ${f(d.height, 0)}, floor ${C.FIXED.floor}, socket ring for the inner grid${g("outer")}`);
-    L.push(`  Inner grid  Ø${f(d.inner)} × ${f(d.height - C.FIXED.floor, 0)}, inside Ø${f(d.innerID)}${g("inner")}`);
-    L.push(`  Lid         ${f(d.lidX)} wide × ${f(d.lidZ, 0)} tall, grooves ${C.FIXED.groove} deep${p.fanShape === "round" ? "" : `, pilot holes Ø${C.FIXED.pilotHole} for M4 self-tapping screws`}${g("lid")}`);
+    const F = C.FIXED, m = d.mesh;
+    if (m) {
+      L.push(`  Base            Ø${f(d.outerOD)} × ${f(F.meshFloor + F.slotDepth, 0)}, floor ${F.meshFloor}, two slots ${f(m.slotWidth)} wide × ${F.slotDepth} deep. Print upright.${g("base")}`);
+      L.push(`  Outer top ring  Ø${f(2 * m.outerRing[1])} × ${f(F.ringCeiling + d.topBand, 0)}. Print upside down (closed side on the bed).${g("outerRing")}`);
+      L.push(`  Inner top ring  Ø${f(2 * m.innerRing[1])} × ${f(F.ringCeiling + d.topBand, 0)}. Print upside down (closed side on the bed).${g("innerRing")}`);
+    } else {
+      L.push(`  Outer grid  Ø${f(d.outerOD)} × ${f(d.height, 0)}, floor ${F.floor}, socket ring for the inner grid${g("outer")}`);
+      L.push(`  Inner grid  Ø${f(d.inner)} × ${f(d.height - F.floor, 0)}, inside Ø${f(d.innerID)}${g("inner")}`);
+    }
+    L.push(`  Lid         ${f(d.lidX)} wide × ${f(d.lidZ, 0)} tall, grooves ${F.groove} deep${p.fanShape === "round" ? "" : `, pilot holes Ø${F.pilotHole} for M4 self-tapping screws`}. Print upright.${g("lid")}`);
     L.push(`  Carbon bed  Ø${f(d.outerBedD, 0)} / Ø${f(d.inner, 0)}, depth ${f(d.depth, 0)}, perforated height ${f(d.hZone, 0)}, closed band at the top ${d.topBand}`);
-    L.push(`  Grid lattice  line ${p.lineWidth}, max gap ${f(d.gap, 2)}, ${p.wavesPerCm} waves/cm, band ${p.bandHeight}`, "");
+    if (m) {
+      L.push("", `MESH TO CUT (${p.meshAperture} mm openings, ${p.meshWire} mm wire, ${Math.round(100 * m.open)} % open)`);
+      L.push(`  Outer tube  ${f(m.outer.length, 0)} × ${f(m.height, 0)} mm  (rolls to Ø${f(m.outer.diameter)} with ${p.meshOverlap} mm overlap)`);
+      L.push(`  Inner tube  ${f(m.inner.length, 0)} × ${f(m.height, 0)} mm  (rolls to Ø${f(m.inner.diameter)} with ${p.meshOverlap} mm overlap)`);
+      L.push(`  Total ${f(m.area, 2)} m². Cut the height along a straight wire, so the ends sit square in the slots.`, "");
+    } else L.push(`  Grid lattice  line ${p.lineWidth}, max gap ${f(d.gap, 2)}, ${p.wavesPerCm} waves/cm, band ${p.bandHeight}`, "");
     if (d.notes.length) { L.push("NOTES"); for (const [, t] of d.notes) L.push(`  - ${t}`); L.push(""); }
     L.push("ASSEMBLY");
-    L.push("  1. Put the inner grid into the ring on the outer grid's floor (a bead of silicone seals it).");
-    L.push("  2. Fill carbon between the grids to the top; tap the side to settle it, and top it up.");
-    L.push("  3. Put foam gasket tape into both grooves under the lid and press the lid on.");
-    L.push("  4. Screw the fan onto the lid so it blows away from the filter (pulls air through it).", "");
+    if (m) {
+      L.push("  1. Roll each mesh piece into a tube with the overlap and close the seam: glue (epoxy or silicone), or stitch it with thin wire.");
+      L.push("  2. Glue both tubes into the slots of the base (epoxy or silicone; fill the slot about half with glue first).");
+      L.push("  3. Glue the outer top ring onto the outer tube and the inner top ring onto the inner tube, tall wall on the air side");
+      L.push("     (outside of the outer tube, inside of the inner tube). Seal the lower edge of each tall wall to the mesh with a bead of silicone,");
+      L.push("     so air cannot creep up between wall and mesh.");
+      L.push("  4. Fill carbon between the tubes up to the top rings; tap the side to settle it, and top it up.");
+      L.push("  5. Put foam gasket tape into both grooves under the lid and press the lid on.");
+      L.push("  6. Screw the fan onto the lid so it blows away from the filter (pulls air through it).", "");
+    } else {
+      L.push("  1. Put the inner grid into the ring on the outer grid's floor (a bead of silicone seals it).");
+      L.push("  2. Fill carbon between the grids to the top; tap the side to settle it, and top it up.");
+      L.push("  3. Put foam gasket tape into both grooves under the lid and press the lid on.");
+      L.push("  4. Screw the fan onto the lid so it blows away from the filter (pulls air through it).", "");
+    }
     L.push("Calculated with typical carbon properties and a straight-line fan curve. Real fans and carbons differ.");
     return L.join("\n") + "\n";
   }
   async function save(which) {
     if (!current || !current.parts) return;
     const p = current.params, d = current.design;
-    const base = `carbon_filter_${p.fanShape === "round" ? "round" : ""}${p.fanSize}mm`;
+    const base = `carbon_filter_${p.fanShape === "round" ? "round" : ""}${p.fanSize}mm${d.mesh ? "_mesh" : ""}`;
     const stl = (k) => new Uint8Array(WT.toSTL(current.parts[k].mesh));
-    const names = { outer: "outer_grid", inner: "inner_grid", lid: "lid" };
+    const names = { outer: "outer_grid", inner: "inner_grid", base: "base", outerRing: "outer_top_ring", innerRing: "inner_top_ring", lid: "lid" };
     const dl = await downloadsReady;
     try {
       let blob, filename;
       if (which === "all" || dl) {
-        const keys = which === "all" ? ["outer", "inner", "lid"] : [which];
+        const keys = which === "all" ? Object.keys(current.parts) : [which];
         const files = keys.map((k) => ({ name: `${base}_${names[k]}.stl`, data: stl(k) }));
         files.push({ name: `${base}_design.txt`, data: new TextEncoder().encode(sheet(p, d)) });
         files.push({ name: `${base}_settings.json`, data: new TextEncoder().encode(JSON.stringify({ params: p, design: { ...d, notes: d.notes.map((n) => n[1]) } }, null, 2)) });
@@ -768,9 +858,6 @@ window.__loaded = {};
     }
   }
   $("saveAll").addEventListener("click", () => save("all"));
-  $("saveOuter").addEventListener("click", () => save("outer"));
-  $("saveInner").addEventListener("click", () => save("inner"));
-  $("saveLid").addEventListener("click", () => save("lid"));
 
   // ---- start -------------------------------------------------------------------
   update();

@@ -2,8 +2,10 @@
 
 Design a 3D-printable activated-carbon filter in your browser and download
 the parts as STL. The filter is radial: air enters through a perforated outer
-grid, passes a ring of carbon and leaves through a perforated inner grid to a
-fan on the lid, which pulls the air through.
+wall, passes a ring of carbon and leaves through a perforated inner wall to a
+fan on the lid, which pulls the air through. The walls are either printed
+wave-lattice grids or ready-made wire mesh (for example 1 × 1 mm stainless
+steel) held in printed slots.
 
 **Use it:** open `index.html` in a browser. It is a single static file (HTML,
 JavaScript and WebAssembly). It needs no server or internet connection.
@@ -26,16 +28,31 @@ JavaScript and WebAssembly). It needs no server or internet connection.
   resistance.
 - The amount of carbon in litres and kg. You can set the carbon type
   (granular or pellets), granule size (4 mm by default) and bulk density.
-- Dimensions of every part, and three STLs to print upright without
-  supports:
+- Dimensions of every part, and STLs that print without supports.
+- **Printed wave lattice** (three parts, printed upright):
   - **Outer grid**: a wave-lattice tube with a closed floor (the base) and a
     ring that locates the inner grid.
   - **Inner grid**: a wave-lattice tube that stands on the floor.
-  - **Lid**: closes the carbon ring. Its two grooves take the grids' top
-    rings with a foam gasket. On top it carries the fan frame (a plenum with
-    four pilot holes for M4 self-tapping screws) or a round collar.
-- **Download all** saves a .zip with the three STLs, a design sheet (text)
-  and the settings (JSON).
+  - **Lid** (below).
+- **Ready-made wire mesh** (four parts plus two pieces of mesh):
+  - **Base**: a floor with two slots, printed upright. The mesh tubes are
+    glued into it.
+  - **Outer and inner top ring**: one slot each, printed upside down. Each
+    ring is pushed onto its own mesh tube, so it is easy to place. The wall
+    on the air side runs down the whole closed band at the top, so air cannot
+    reach the settling gap under the lid without passing the carbon.
+  - **Lid** (below).
+  - **Mesh to cut**: the length and height of both pieces, including the
+    seam overlap, from the mesh opening, wire diameter and overlap you enter.
+    Only short parts are printed, so the filter can be taller than your
+    printer. The mesh height limit (your sheet or roll width) takes the
+    printer's place.
+- **Lid**: closes the carbon ring and is removable for refilling. Its two
+  grooves take the top of both grids or both top rings, with a foam gasket.
+  On top it carries the fan frame (a plenum with four pilot holes for M4
+  self-tapping screws) or a round collar.
+- **Download all** saves a .zip with the STLs, a design sheet (text: parts,
+  mesh cut list, assembly steps) and the settings (JSON).
 
 ## How the filter is sized
 
@@ -44,8 +61,12 @@ checked against it (same bed pressure drop and fan operating points).
 
 - **Carbon bed:** Ergun equation, integrated over the radius. Typical void
   fraction and shape factor per carbon type.
-- **Losses:** grids (perforated-plate loss), fan inlet and an optional
-  exhaust duct.
+- **Losses:**
+  - printed grids: perforated-plate loss, 40 % open as measured on built
+    grids
+  - wire mesh: Idelchik's screen formula, from the open area
+    (opening ÷ (opening + wire))²
+  - fan inlet, and an optional exhaust duct
 - **Fan:** a straight line from the maximum static pressure to the
   free-air flow. Real curves sag in the middle, so the flow is optimistic by
   about 10–20 %. That errs on the side of more carbon.
@@ -65,6 +86,9 @@ checked against it (same bed pressure drop and fan operating points).
   lid. Both grids stay closed at the top for the expected settling plus half
   the bed depth, so air cannot short-cut through the gap.
 - **Grid openings:** half the granule size by default (2 mm for 4 mm carbon).
+- **Mesh slots:** 8 mm deep. Each is twice the mesh thickness wide (for the
+  seam overlap), plus 0.3 mm clearance on each side. The mesh is taken as twice
+  the wire diameter thick.
 
 The grids use the wave lattice from the
 [Wave Tube Generator](https://github.com/Dthgrnds/wave-wall-tool)
@@ -74,7 +98,7 @@ The grids use the wave lattice from the
 ## Files
 
 - `filtercalc.js`: sizing calculation (no DOM, no geometry; runs in Node).
-- `filterparts.js`: the three parts, on manifold-3d.
+- `filterparts.js`: the parts for both wall types, on manifold-3d.
 - `wavetube.js`: wave-lattice tube core, copied from the Wave Tube Generator.
 - `src/index.html`: the page (form, 3D view, chart, downloads).
 - `vendor/`: three.js r128 and manifold-3d 3.5.5, with their licenses.

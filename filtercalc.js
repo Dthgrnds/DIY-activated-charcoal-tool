@@ -69,8 +69,10 @@ export function presetFan(id) {
 }
 
 // ---- losses outside the bed ----------------------------------------------------
-const OPEN_FRACTION = 0.35;   // wave-lattice walls with the default lattice: 30–40 %
+const OPEN_FRACTION = 0.40;   // wave-lattice walls with the default lattice: 40–43 % (built parts)
 const K_PERFORATION = 2.5;    // thin perforated wall, on the velocity in the openings
+// Woven wire mesh (Idelchik): K = 1.3·(1 − α) + (1/α − 1)², on the approach velocity.
+const kScreen = (a) => 1.3 * (1 - a) + (1 / a - 1) ** 2;
 const K_FAN_INLET = 1.0;      // inner tube into the fan plenum: sudden expansion
 const DUCT_FRICTION = 0.05;   // Darcy factor, corrugated flexible duct
 const K_DUCT_FITTINGS = 1.5;  // one bend + exit
@@ -105,6 +107,11 @@ export const DEFAULTS = {
   maxGap: 0,                  // mm (0 = auto: half the granule size)
   wavesPerCm: 0.75,
   bandHeight: 2.0,
+  wall: "lattice",            // "lattice": printed wave-lattice grids; "mesh": ready-made wire mesh in printed slots
+  meshAperture: 1.0,          // mm, opening between wires
+  meshWire: 0.3,              // mm, wire diameter
+  meshOverlap: 15,            // mm, seam overlap when the mesh is rolled into a tube
+  meshMaxHeight: 300,         // mm, tallest mesh tube you can cut (sheet or roll width)
 };
 export const FIXED = {
   settling: 0.05,             // carbon settles 3–5 % after filling and handling
@@ -122,6 +129,9 @@ export const FIXED = {
   pilotHole: 3.3,             // mm, for M4 self-tapping fan screws
   depthStep: 5,               // mm, auto bed depth step when the filter is too tall
   minZone: 20,                // mm, smallest perforated height
+  meshFloor: 3.0,             // mm, floor of the mesh base
+  slotDepth: 8.0,             // mm, depth of the mesh slots (base and top rings)
+  ringCeiling: 2.0,           // mm, closed top of a mesh top ring
 };
 
 const MM = 1e-3;
@@ -131,6 +141,37 @@ const round5 = (x) => Math.round(x / 5) * 5;
 export const gridDepth = (p) => gridGap(p) + 2 * p.lineWidth;
 export const gridGap = (p) => (p.maxGap > 0 ? p.maxGap : Math.min(3, Math.max(0.8, 0.5 * p.granule)));
 export const autoDepth = (p) => Math.max(25, round5(7.5 * p.granule));
+export const isMesh = (p) => p.wall === "mesh";
+export const meshThickness = (p) => 2 * p.meshWire;                 // woven: the wires cross
+export const meshOpen = (p) => (p.meshAperture / (p.meshAperture + p.meshWire)) ** 2;
+// Slot width: the seam overlap doubles the mesh, plus a sliding fit both sides.
+export const slotWidth = (p) => 2 * meshThickness(p) + 2 * FIXED.clearance;
+
+// Radial layout of the walls around the carbon bed (mm, radii). The bed runs
+// from inner/2 to inner/2 + depth.
+//  lattice: grids of depth wd outside the bed; the lid grooves fit their top rings.
+//  mesh: each mesh stands in a slot (base and top ring) between two printed
+//  walls; the lid grooves fit the top rings.
+export function walls(p, depth, inner) {
+  const ri = inner / 2, ro = inner / 2 + depth, w = FIXED.lidWall, c = FIXED.clearance;
+  if (!isMesh(p)) {
+    const wd = gridDepth(p);
+    const groove = (r) => [r - wd + FIXED.topInset - c, r - FIXED.topInset + c];
+    return { wd, rTube: ri - wd, outerR: ro + wd, outerGroove: groove(ro + wd), innerGroove: groove(ri) };
+  }
+  const t = meshThickness(p), sw = slotWidth(p);
+  const outerSlot = [ro - c, ro - c + sw], innerSlot = [ri + c - sw, ri + c];
+  const outerRing = [outerSlot[0] - w, outerSlot[1] + w], innerRing = [innerSlot[0] - w, innerSlot[1] + w];
+  return {
+    wd: t, rTube: innerRing[0], outerR: outerRing[1], outerSlot, innerSlot, outerRing, innerRing,
+    outerGroove: [outerRing[0] - c, outerRing[1] + c], innerGroove: [innerRing[0] - c, innerRing[1] + c],
+  };
+}
+// Closed height under the perforated zone: grid bottom band, or mesh floor + slot.
+const bottomBlock = (p) => (isMesh(p) ? FIXED.meshFloor + FIXED.slotDepth : FIXED.bottomSolid);
+// Height that limits the design: grid height (printer) or mesh height (sheet).
+const wallHeight = (p, depth, hZone) => (isMesh(p) ? FIXED.slotDepth : FIXED.bottomSolid) + hZone + topBand(p, depth, hZone);
+const heightLimit = (p) => (isMesh(p) ? p.meshMaxHeight : p.printerZ);
 export const autoInner = (p) => (p.fanShape === "round" ? round5(p.fanSize) : round5(0.75 * p.fanSize));
 
 export function carbonProps(p) {
@@ -156,11 +197,12 @@ export function losses(p, depth, inner, hZone, qh) {
   const q = qh / 3600, s = q / (2 * Math.PI * g.h);
   const bedDp = k.a * MU_AIR * s * Math.log(g.ro / g.ri) + k.b * RHO_AIR * s ** 2 * (1 / g.ri - 1 / g.ro);
   const dyn = (v) => 0.5 * RHO_AIR * v * v;
-  const wd = gridDepth(p) * MM;
-  const vOut = q / (2 * Math.PI * (g.ro + wd) * g.h * OPEN_FRACTION);
-  const vIn = q / (2 * Math.PI * g.ri * g.h * OPEN_FRACTION);
-  const rTube = g.ri - wd;
-  const grids = K_PERFORATION * (dyn(vOut) + dyn(vIn));
+  const wl = walls(p, depth, inner);
+  const aOut = 2 * Math.PI * (g.ro + wl.wd * MM) * g.h, aIn = 2 * Math.PI * g.ri * g.h;
+  const rTube = wl.rTube * MM;
+  const grids = isMesh(p)
+    ? kScreen(meshOpen(p)) * (dyn(q / aOut) + dyn(q / aIn))
+    : K_PERFORATION * (dyn(q / aOut / OPEN_FRACTION) + dyn(q / aIn / OPEN_FRACTION));
   const inlet = K_FAN_INLET * dyn(q / (Math.PI * rTube ** 2));
   let duct = 0;
   if (p.ductLength > 0) {
@@ -188,9 +230,26 @@ export function operatingPoint(p, depth, inner, hZone) {
 // (down, across, up) must be at least as long as the bed depth:
 //   2·(band − settle) ≥ depth  →  band ≥ settle + depth / 2
 // settle = settling × fill height, and the band is part of the fill height.
-export function topBand(depth, hZone) {
+// With mesh walls the band is the tall wall of each top ring, and at least
+// as deep as the slot plus 2 mm.
+export function topBand(p, depth, hZone) {
   const s = FIXED.settling;
-  return Math.ceil((s * (FIXED.bottomSolid + hZone) + depth / 2) / (1 - s));
+  const band = Math.ceil((s * (bottomBlock(p) + hZone) + depth / 2) / (1 - s));
+  return isMesh(p) ? Math.max(band, FIXED.slotDepth + 2) : band;
+}
+
+// Mesh pieces to cut: each is rolled into a tube with an overlapping seam.
+// The outer tube's inside is the bed's outside, the inner tube's outside the
+// bed's inside; the cut length follows the mesh's centre line.
+function meshInfo(p, depth, inner, meshH, wl) {
+  const t = meshThickness(p);
+  const cut = (dMid) => ({ length: Math.PI * dMid + p.meshOverlap, height: meshH, diameter: dMid });
+  const outer = cut(inner + 2 * depth + t), innerCut = cut(inner - t);
+  return {
+    thickness: t, open: meshOpen(p), slotWidth: slotWidth(p), slotDepth: FIXED.slotDepth, height: meshH,
+    outer, inner: innerCut, area: (outer.length * outer.height + innerCut.length * innerCut.height) / 1e6,   // m²
+    outerSlot: wl.outerSlot, innerSlot: wl.innerSlot, outerRing: wl.outerRing, innerRing: wl.innerRing,
+  };
 }
 
 // Everything about one filter: fan, bed depth, inner diameter, zone height.
@@ -198,19 +257,20 @@ export function evaluate(p, depth, inner, hZone) {
   const q = operatingPoint(p, depth, inner, hZone);
   const g = bed(p, depth, inner, hZone);
   const loss = losses(p, depth, inner, hZone, q);
-  const band = topBand(depth, hZone);
-  const wd = gridDepth(p);
-  const height = FIXED.bottomSolid + hZone + band;                 // both grids end here
-  const outerOD = inner + 2 * depth + 2 * wd;
-  const groove = (r) => [r - wd + FIXED.topInset - FIXED.clearance, r - FIXED.topInset + FIXED.clearance];
-  const outerGroove = groove(outerOD / 2), innerGroove = groove(inner / 2);
+  const band = topBand(p, depth, hZone);
+  const wl = walls(p, depth, inner), wd = wl.wd, mesh = isMesh(p);
+  const meshH = FIXED.slotDepth + hZone + band;                    // mesh tubes, floor to ring ceiling
+  // top of the walls the lid sits on: grids, or the mesh top rings
+  const height = mesh ? FIXED.meshFloor + meshH + FIXED.ringCeiling : FIXED.bottomSolid + hZone + band;
+  const outerOD = 2 * wl.outerR;
+  const { outerGroove, innerGroove } = wl;
   const plateR = outerGroove[1] + FIXED.lidWall;
   const round = p.fanShape === "round";
   const collarR = p.fanSize / 2 + FIXED.clearance;
   const lidX = round ? 2 * Math.max(plateR, collarR + FIXED.lidWall) : Math.max(2 * plateR, p.fanSize);
   const lidZ = FIXED.plate + (round ? FIXED.collar : FIXED.plenum);
-  // carbon fills from the floor to the top of the grids
-  const fillH = height - FIXED.floor;
+  // carbon fills from the floor to the top of the grids or rings
+  const fillH = height - (mesh ? FIXED.meshFloor : FIXED.floor);
   const fillVolume = Math.PI * ((inner / 2 + depth) ** 2 - (inner / 2) ** 2) * fillH * 1e-6;   // L
   const c = carbonProps(p);
   return {
@@ -222,12 +282,17 @@ export function evaluate(p, depth, inner, hZone) {
     vOuter: q / 3600 / (2 * Math.PI * g.ro * g.h),
     vInner: q / 3600 / (2 * Math.PI * g.ri * g.h),
     fanLoad: q / p.qMax,
-    topBand: band, height, wallDepth: wd, gap: gridGap(p),
-    outerOD, outerBedD: inner + 2 * depth, innerID: inner - 2 * wd,
+    topBand: band, height, wallDepth: wd, gap: mesh ? p.meshAperture : gridGap(p),
+    outerOD, outerBedD: inner + 2 * depth, innerID: 2 * wl.rTube, walls: wl, wall: mesh ? "mesh" : "lattice",
+    mesh: mesh ? meshInfo(p, depth, inner, meshH, wl) : null,
     outerGroove, innerGroove, plateR, collarR,
     lidX, lidZ,
     assemblyHeight: height + FIXED.plate - FIXED.groove + (round ? FIXED.collar : FIXED.plenum),
-    fits: { x: Math.max(outerOD, lidX) <= Math.min(p.printerX, p.printerY), z: height <= p.printerZ },
+    fits: {
+      x: Math.max(outerOD, lidX) <= Math.min(p.printerX, p.printerY),
+      z: mesh ? FIXED.ringCeiling + band <= p.printerZ : height <= p.printerZ,
+      mesh: !mesh || meshH <= p.meshMaxHeight,
+    },
     particle: c.particle / MM,
   };
 }
@@ -256,8 +321,8 @@ function zoneHeights(p, depth, inner) {
 
 // Largest zone height whose grids fit the printer height.
 const zoneMax = (p, depth) => {
-  let h = p.printerZ - FIXED.bottomSolid;
-  while (h > FIXED.minZone && FIXED.bottomSolid + h + topBand(depth, h) > p.printerZ) h--;
+  let h = heightLimit(p);
+  while (h > FIXED.minZone && wallHeight(p, depth, h) > heightLimit(p)) h--;
   return h;
 };
 const innerMax = (p) => p.fanSize;    // the plenum or collar must sit on the lid plate
@@ -273,7 +338,7 @@ export function design(p) {
   let depth = autoD ? autoDepth(p) : p.bedDepth;
   const first = { inner, depth };
   const fitsX = (d, i) => evaluate(p, d, i, FIXED.minZone).fits.x;
-  const tall = (d, i) => FIXED.bottomSolid + zoneHeights(p, d, i).h + topBand(d, zoneHeights(p, d, i).h) > p.printerZ;
+  const tall = (d, i) => wallHeight(p, d, zoneHeights(p, d, i).h) > heightLimit(p);
   if (autoI) while (tall(depth, inner) && inner + FIXED.depthStep <= innerMax(p) && fitsX(depth, inner + FIXED.depthStep)) inner += FIXED.depthStep;
   if (autoD) {
     // deepen only while it lowers the height (it helps contact time, not flow)
@@ -300,7 +365,7 @@ export function roomOptions(p) {
     const fan = presetFan(f.id);
     const q = { ...p, fanShape: "square", fanSize: fan.size, holeSpacing: fan.holeSpacing, qMax: fan.qMax, pMax: fan.pMax, innerDiameter: 0 };
     const d = design(q);
-    return { preset: f.id, fan, design: d, meets: d.q >= need, fits: d.fits.x && d.fits.z };
+    return { preset: f.id, fan, design: d, meets: d.q >= need, fits: d.fits.x && d.fits.z && d.fits.mesh };
   });
   const ok = rows.filter((r) => r.meets && r.fits).sort((a, b) => a.design.carbonMass - b.design.carbonMass);
   return { need, rows, best: ok.length ? ok[0].preset : null };
@@ -310,13 +375,15 @@ function advice(p, d) {
   const n = [];
   const f1 = (x) => x.toFixed(1);
   if (!d.fits.x) n.push(["bad", `The filter is ${f1(Math.max(d.outerOD, d.lidX))} mm wide, more than your printer's ${Math.min(p.printerX, p.printerY)} mm. Use a shorter contact time, a smaller fan or a thinner bed.`]);
-  if (d.grown.inner) n.push(["warn", `The inner diameter was widened (${d.grown.inner} → ${d.inner} mm) so the grids fit your printer's height.`]);
-  if (d.grown.depth) n.push(["warn", `The bed was made deeper (${d.grown.depth} → ${d.depth} mm) so the grids fit your printer's height.`]);
-  if (d.capped) n.push(["warn", `Height limited by your printer: the filter would need ${Math.round(FIXED.bottomSolid + Math.max(d.zoneEbct, d.zoneLoad))}+ mm for the targets, so it gives ${d.ebct.toFixed(2)} s contact time at ${Math.round(100 * d.fanLoad)} % fan flow instead.`]);
+  const lim = isMesh(p) ? "the mesh height limit" : "your printer's height";
+  if (d.grown.inner) n.push(["warn", `The inner diameter was widened (${d.grown.inner} → ${d.inner} mm) so the walls stay within ${lim}.`]);
+  if (d.grown.depth) n.push(["warn", `The bed was made deeper (${d.grown.depth} → ${d.depth} mm) so the walls stay within ${lim}.`]);
+  if (d.capped) n.push(["warn", `Height limited by ${lim}: the filter would need ${Math.round(wallHeight(p, d.depth, Math.max(d.zoneEbct, d.zoneLoad)))}+ mm tall walls for the targets, so it gives ${d.ebct.toFixed(2)} s contact time at ${Math.round(100 * d.fanLoad)} % fan flow instead.`]);
   if (d.ebct < TARGETS.ebctMin) n.push(["warn", `Contact time ${d.ebct.toFixed(2)} s is short: below about ${TARGETS.ebctMin} s much of the vapour passes the carbon.`]);
   if (d.vInner > TARGETS.vInnerMax) n.push(["warn", `Air passes the inner face of the bed at ${d.vInner.toFixed(2)} m/s, faster than the ${TARGETS.vInnerMax} m/s aimed for. A taller or wider filter slows it.`]);
   if (d.fanLoad < TARGETS.fanLoadMin) n.push(["warn", `The fan runs at ${Math.round(100 * d.fanLoad)} % of its free-air flow, close to stall where real fans move less than the line model predicts. A static-pressure fan suits this filter better.`]);
-  if (d.gap >= p.granule * 0.75) n.push(["bad", `Grid openings of ${d.gap.toFixed(1)} mm are too wide for ${p.granule} mm carbon. Keep them at most half the smallest granule.`]);
+  if (d.gap >= p.granule * 0.75) n.push(["bad", `${isMesh(p) ? "Mesh" : "Grid"} openings of ${d.gap.toFixed(1)} mm are too wide for ${p.granule} mm carbon. Keep them at most half the smallest granule.`]);
+  if (isMesh(p) && meshOpen(p) < 0.3) n.push(["warn", `This mesh is only ${Math.round(100 * meshOpen(p))} % open; fine meshes also clog with carbon dust.`]);
   if (d.qRequired > 0 && d.q < d.qRequired) n.push(["warn", `The fan moves ${Math.round(d.q)} m³/h through this filter; the room needs ${Math.round(d.qRequired)} m³/h for ${p.airChanges} air changes per hour.`]);
   return n;
 }
