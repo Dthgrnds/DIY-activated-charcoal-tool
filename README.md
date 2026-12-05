@@ -10,7 +10,36 @@ steel) held in printed slots.
 **Use it:** open `index.html` in a browser. It is a single static file (HTML,
 JavaScript and WebAssembly). It needs no server or internet connection.
 
-## Two ways to start
+## Simple mode
+
+The page opens in **Simple** mode: three questions and a plain answer.
+
+1. **What is the filter for?** Room or workshop, room with 3D printers, FDM
+   printer enclosure (warm chamber, ASA/ABS/PC), resin printer and curing
+   station (a cabinet or tent; the wash station's IPA is the main load),
+   grow tent, or your own target. The use sets the air changes per hour and
+   whether the air goes back into the space or outside; then enter the size
+   of the space.
+2. **Which fan?** A common PC fan, your own, or "recommend one for me".
+3. **What charcoal?** Type and granule size, and optionally how much you
+   have: the filter is then sized to hold it, with a note on how that
+   compares with what the space needs. Left empty, the tool says how much
+   to buy.
+
+The answer is one sentence, then four cards (cleaning, fan, charcoal,
+printing), each with a verdict and an explanation that opens. The cleaning
+card shows your filter on a scale against rough ballpark figures, each
+linked to its source and labelled with how strong it is: at least 5 air
+changes per hour for occupied rooms (CDC, Harvard Healthy Buildings), 6–8 in
+rooms with 3D printers (EPFL), and 20–60 for grow tents (grow-shop guides).
+The targets for printer enclosures (30 per hour) and resin cabinets (20 per
+hour) are the tool's own assumptions; there is no published standard. Notes
+per use cover heat, what carbon catches and when to replace it. **Open in the
+full designer** carries everything across.
+
+## Full designer
+
+Every setting, the 3D view, STL downloads, filament and print time.
 
 - **My fan:** pick a common PC fan (80, 92, 120, 140 or 200 mm), enter your own
   square fan, or use a round collar for a duct or inline fan. Enter the fan's
@@ -20,6 +49,9 @@ JavaScript and WebAssembly). It needs no server or internet connection.
 - **My room:** enter the volume (m³, ft³ or L) and how many air changes you
   want per hour or per minute. The tool sizes a filter for each common PC fan
   and recommends the one that moves enough air with the least carbon.
+- **Carbon you have:** sizes the filter to hold it (fan at full speed).
+- **Filtered air goes:** back into the space (many short passes) or outside
+  (one pass, so the contact time per pass applies).
 
 ## What you get
 

@@ -94,6 +94,7 @@ button:disabled { opacity: 0.5; cursor: default }
 .figs dd { margin: 0; font: 500 16px var(--font-data); font-variant-numeric: tabular-nums; white-space: nowrap }
 .figs dd span { font-size: 12px; color: var(--muted); font-weight: 400 }
 .figs.hero dd { font-size: 22px }
+.figs dd small.sub { display: block; font: 12px var(--font-body); color: var(--muted); margin-top: 2px }
 .notes { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none }
 .notes li { border-radius: 6px; padding: 7px 10px; font-size: 13px }
 .notes .warn { background: var(--warn-bg); color: var(--warn) }
@@ -137,15 +138,147 @@ td:first-child { font-family: var(--font-body); font-size: 13px }
 
 @media (max-width: 780px) { .wrap { grid-template-columns: minmax(0, 1fr) } .viewer { aspect-ratio: 1 / 1 } }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important } }
+
+/* ---- simple view ---- */
+#simpleView { grid-column: 1 / -1; display: grid; grid-template-columns: 440px minmax(0, 1fr); gap: 16px; align-items: start }
+[hidden] { display: none !important }
+@media (max-width: 980px) { #simpleView { grid-template-columns: 1fr } }
+#simpleView .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 18px 20px }
+#simpleView .q { margin-bottom: 14px }
+#simpleView .q h2 { margin: 0 0 4px; font-size: 15px; font-weight: 600; display: flex; gap: 10px; align-items: center }
+#simpleView .q h2 .n { width: 22px; height: 22px; border-radius: 50%; background: var(--accent); color: var(--accent-ink); font: 600 12px var(--font-data); display: inline-grid; place-items: center }
+#simpleView .q .sub { color: var(--muted); font-size: 13px; margin: 0 0 12px }
+#simpleView .uses { display: grid; grid-template-columns: 1fr 1fr; gap: 8px }
+#simpleView .use { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; cursor: pointer; display: block }
+#simpleView .use input { position: absolute; opacity: 0 }
+#simpleView .use b { display: block; font-weight: 600; font-size: 13px }
+#simpleView .use span { color: var(--muted); font-size: 12px; display: block; line-height: 1.35 }
+#simpleView .use:has(input:checked) { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent) }
+#simpleView .use:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px }
+#simpleView .srow { display: grid; grid-template-columns: 1fr auto; gap: 10px; align-items: center; margin: 10px 0 }
+#simpleView .srow label { font-size: 13px }
+#simpleView .srow label small { display: block; color: var(--muted); font-size: 12px }
+#simpleView input[type=text], #simpleView select { font: 14px var(--font-data); color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px }
+#simpleView input[type=text] { width: 84px }
+#simpleView .dims { display: flex; gap: 6px; align-items: center }
+#simpleView .dims input { width: 64px }
+#simpleView .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden }
+#simpleView .seg label { padding: 5px 10px; font-size: 13px; cursor: pointer }
+#simpleView .seg input { position: absolute; opacity: 0 }
+#simpleView .seg label:has(input:checked) { background: var(--accent); color: var(--accent-ink) }
+#simpleView .hint { color: var(--muted); font-size: 12px; margin: 4px 0 0 }
+#simpleView details.adv { margin-top: 10px; border-top: 1px solid var(--line); padding-top: 10px }
+#simpleView details.adv summary { cursor: pointer; color: var(--muted); font-size: 13px }
+#simpleView .answer { font-size: 18px; line-height: 1.5; margin: 0 0 16px }
+#simpleView .answer b { font-family: var(--font-data); font-weight: 500 }
+#simpleView .cards { display: grid; grid-template-columns: 1fr 1fr; gap: 12px }
+@media (max-width: 700px) { #simpleView .cards { grid-template-columns: 1fr } }
+#simpleView .card { border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; background: var(--panel) }
+#simpleView .card.wide { grid-column: 1 / -1 }
+#simpleView .card h3 { margin: 0; font-size: 13px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); display: flex; justify-content: space-between; align-items: center }
+#simpleView .verdict { font: 500 12px var(--font-body); text-transform: none; letter-spacing: 0; border-radius: 99px; padding: 2px 9px }
+#simpleView .verdict.ok { background: var(--ok-bg); color: var(--ok) }
+#simpleView .verdict.warn { background: var(--warn-bg); color: var(--warn) }
+#simpleView .verdict.bad { background: var(--bad-bg); color: var(--bad) }
+#simpleView .big { font: 500 26px var(--font-data); margin: 6px 0 0 }
+#simpleView .big small { font-size: 13px; color: var(--muted) }
+#simpleView .card p { margin: 6px 0 0 }
+#simpleView .card details { margin-top: 8px }
+#simpleView .card details summary { cursor: pointer; color: var(--accent); font-size: 13px }
+#simpleView .card details p, #simpleView .card details li { color: var(--ink); font-size: 13px }
+#simpleView .card details ul { margin: 6px 0 0; padding-left: 18px }
+#simpleView .scale { margin: 12px 0 4px; position: relative }
+#simpleView .scale svg { width: 100%; height: auto; display: block }
+#simpleView .scale text { font: 11px var(--font-body); fill: var(--muted) }
+#simpleView .scale .lab { fill: var(--ink) }
+#simpleView .src { font-size: 12px; color: var(--muted) }
+#simpleView .src a { color: var(--muted) }
+#simpleView .kind { font: 500 10px var(--font-data); text-transform: uppercase; border: 1px solid var(--line); border-radius: 3px; padding: 0 4px; margin-left: 4px; color: var(--muted) }
+#simpleView .notes { margin: 0; padding-left: 18px }
+#simpleView .notes { display: block; padding-left: 18px; list-style: disc }
+#simpleView .notes li { margin: 4px 0; padding: 0; border-radius: 0 }
+#simpleView .q h2 { text-transform: none; letter-spacing: 0; color: var(--ink) }
+#simpleView details.adv > summary { text-transform: none; letter-spacing: 0; font-weight: 400; font-size: 13px }
+#simpleView .box { border-radius: 10px; padding: 12px 16px; margin-top: 12px }
+#simpleView .box.info { background: var(--band) }
+#simpleView .box h4 { margin: 0 0 6px; font-size: 13px }
+#simpleView .actions { margin-top: 16px; display: flex; gap: 10px; flex-wrap: wrap; align-items: center }
+#simpleView .btn { font: 500 14px var(--font-body); background: var(--accent); color: var(--accent-ink); border: 0; border-radius: 8px; padding: 9px 16px; cursor: pointer; text-decoration: none }
+#simpleView .btn.ghost { background: transparent; color: var(--ink); border: 1px solid var(--line) }
+#simpleView .foot { max-width: 1240px; margin: 0 auto; padding: 0 24px 40px; color: var(--muted); font-size: 12px }
+#simpleView .foot a { color: var(--muted) }
+#simpleView .foot { grid-column: 1 / -1; padding: 0; max-width: none }
+body[data-view="simple"] .wrap > .full { display: none !important }
+body[data-view="full"] #simpleView { display: none !important }
+nav.views { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; align-self: center }
+nav.views button { font: 500 13px var(--font-body); background: transparent; color: var(--ink); border: 0; padding: 6px 14px; cursor: pointer }
+nav.views button[aria-selected="true"] { background: var(--accent); color: var(--accent-ink) }
+:root { --band: #e9ece9; --band2: #dfe4e1 }
+@media (prefers-color-scheme: dark) { :root:where(:not([data-theme="light"])) { --band: #262d2b; --band2: #2e3633 } }
+:root[data-theme="dark"] { --band: #262d2b; --band2: #2e3633 }
 </style>
 
 <div class="wrap">
   <header>
     <h1>Carbon Filter Designer</h1>
-    <p>Design a 3D-printable radial activated-carbon filter: air passes a ring of carbon between two perforated walls (printed wave-lattice grids or ready-made wire mesh) and leaves through a fan on the lid. Start from your fan, or from the room you want to clean.</p>
+    <nav class="views" role="tablist" aria-label="View"><button type="button" role="tab" id="tabSimple" data-view="simple">Simple</button><button type="button" role="tab" id="tabFull" data-view="full">Full designer</button></nav>
+    <p>Design a 3D-printable activated-carbon filter: air passes a ring of carbon between two perforated walls (printed grids or wire mesh) and leaves through a fan on top. Answer three questions, or set every detail in the full designer.</p>
   </header>
+<section id="simpleView" class="simple">
+<form class="panel" id="s_form" autocomplete="off">
+  <section class="q">
+    <h2><span class="n">1</span>What is the filter for?</h2>
+    <p class="sub">The use sets how often the air should pass the filter.</p>
+    <div class="uses" id="s_uses"></div>
+    <div class="srow"><label>Where does the filtered air go?<small id="s_pathHint"></small></label>
+      <span class="seg"><label><input type="radio" name="s_path" value="recirculate">Back in</label><label><input type="radio" name="s_path" value="exhaust">Outside</label></span></div>
+    <div class="srow"><label>Size of the space<small id="s_volOut"></small></label>
+      <span class="dims"><input type="text" id="s_w" inputmode="decimal" aria-label="Width">×<input type="text" id="s_dpt" inputmode="decimal" aria-label="Depth">×<input type="text" id="s_h" inputmode="decimal" aria-label="Height">
+      <select id="s_lenUnit" aria-label="Unit"><option value="0.01">cm</option><option value="1">m</option><option value="0.0254">in</option><option value="0.3048">ft</option></select></span></div>
+    <div class="srow" id="s_achRow" hidden><label>Air changes per hour<small>How often all the air should pass the filter.</small></label><input type="text" id="s_ach" inputmode="decimal"></div>
+  </section>
+  <section class="q">
+    <h2><span class="n">2</span>Which fan?</h2>
+    <p class="sub">A common PC fan, or let the tool pick one.</p>
+    <div class="srow"><label for="s_fan">Fan</label><select id="s_fan"></select></div>
+    <div id="s_customFan" hidden>
+      <div class="srow"><label for="s_cfm">Max airflow <small>CFM, free air, from the data sheet</small></label><input type="text" id="s_cfm" inputmode="decimal" value="60"></div>
+      <div class="srow"><label for="s_mmh2o">Static pressure <small>mmH₂O, from the data sheet</small></label><input type="text" id="s_mmh2o" inputmode="decimal" value="3.5"></div>
+      <div class="srow"><label for="s_fsize">Frame size <small>mm</small></label><input type="text" id="s_fsize" inputmode="decimal" value="120"></div>
+    </div>
+  </section>
+  <section class="q">
+    <h2><span class="n">3</span>What charcoal?</h2>
+    <p class="sub">Activated carbon from a shop or aquarium supplier.</p>
+    <div class="srow"><label for="s_ctype">Type</label><select id="s_ctype"><option value="granular">Granules (crushed)</option><option value="pellet">Pellets</option></select></div>
+    <div class="srow"><label for="s_gran">Granule size <small>mm, the smallest typical piece</small></label><input type="text" id="s_gran" inputmode="decimal" value="4"></div>
+    <div class="srow"><label for="s_kg">How much do you have? <small>kg. Leave empty and the tool tells you how much to buy.</small></label><input type="text" id="s_kg" inputmode="decimal" placeholder="—"></div>
+  </section>
+  <details class="adv">
+    <summary>How you'll build it: walls and printer</summary>
+    <div class="srow"><label for="s_wall">Walls</label><select id="s_wall"><option value="lattice">Printed grids</option><option value="mesh">Wire mesh in printed slots</option></select></div>
+    <div class="srow"><label for="s_pz">Printer height <small>mm, build height Z</small></label><input type="text" id="s_pz" inputmode="decimal" value="220"></div>
+    <div class="srow"><label for="s_pxy">Printer bed <small>mm, the shorter side</small></label><input type="text" id="s_pxy" inputmode="decimal" value="220"></div>
+    <p class="hint">Contact time, fan working point, bed depth, lattice and duct are in the full designer.</p>
+  </details>
+</form>
 
-  <form class="panel" id="params" autocomplete="off" novalidate>
+<section>
+  <div class="panel">
+    <p class="answer" id="s_answer"></p>
+    <div class="cards" id="s_cards"></div>
+    <div class="box info" id="s_useNotes"></div>
+    <div class="box info" id="s_limits"></div>
+    <div class="actions">
+      <button type="button" class="btn" id="s_open">Open in the full designer: 3D view and STL files</button>
+      <span class="src">There you can adjust every setting, see the parts in 3D, and download the STL files with print time and filament.</span>
+    </div>
+  </div>
+</section>
+<div class="foot" id="s_sources"></div>
+</section>
+
+  <form class="panel full" id="params" autocomplete="off" novalidate>
     <fieldset>
       <h2>Start from</h2>
       <div class="seg" role="radiogroup" aria-label="Start from">
@@ -171,6 +304,7 @@ td:first-child { font-family: var(--font-body); font-size: 13px }
       <div class="row unit2"><label for="airChanges">Air changes<small>How often all the air passes the filter.</small></label><input id="airChanges" type="text" inputmode="decimal" data-step="1"><select id="acUnit" aria-label="Air change rate unit"><option value="1">per hour</option><option value="60">per minute</option></select></div>
       <div class="row wide"><label for="fanControl">Fan speed<small>For a room that needs less air than the fan moves.</small></label><select id="fanControl"><option value="full">Full speed, thin bed</option><option value="slowed">Slowed (PWM or controller)</option></select></div>
       <p class="tip" id="fanControlTip"></p>
+      <div class="row wide"><label for="airPath">Filtered air goes<small>Back in: many short passes. Outside: one pass, so each must be long enough.</small></label><select id="airPath"><option value="recirculate">Back into the space</option><option value="exhaust">Outside (exhaust)</option></select></div>
     </fieldset>
 
     <fieldset>
@@ -178,6 +312,7 @@ td:first-child { font-family: var(--font-body); font-size: 13px }
       <div class="row wide"><label for="carbonType">Type</label><select id="carbonType"></select></div>
       <div class="row"><label for="granule">Granule size <span class="unit">mm</span><small>Smallest typical piece; pellet diameter.</small></label><input id="granule" type="text" inputmode="decimal" data-step="0.5"></div>
       <div class="row"><label for="bulkDensity">Bulk density <span class="unit">kg/m³</span><small>From the bag or data sheet.</small></label><input id="bulkDensity" type="text" inputmode="decimal" data-step="10"></div>
+      <div class="row"><label for="carbonKg">Carbon you have <span class="unit">kg</span><small>Sizes the filter to hold it. Empty = sized for the fan or room.</small></label><input id="carbonKg" type="text" inputmode="decimal" data-step="0.1" placeholder="—"></div>
     </fieldset>
 
     <fieldset>
@@ -232,7 +367,7 @@ td:first-child { font-family: var(--font-body); font-size: 13px }
     <div><button type="button" id="reset">Reset values</button></div>
   </form>
 
-  <section class="main">
+  <section class="main full">
     <div class="panel viewer" id="viewer">
       <div class="bar">
         <span class="status" id="status" role="status">Loading geometry engine…</span>
@@ -2440,8 +2575,8 @@ return {NOZZLES, PRINT, printedVolume, printTime, grams, metres};
   // ---- form ----------------------------------------------------------------
   const NUM = ["fanSize", "holeSpacing", "qMax", "pMax", "roomVolume", "airChanges", "granule", "bulkDensity", "ebct", "fanLoad",
     "bedDepth", "innerDiameter", "printerX", "printerY", "printerZ", "ductLength", "ductDiameter",
-    "lineWidth", "maxGap", "wavesPerCm", "bandHeight", "pointsPerWave", "meshAperture", "meshWire", "meshOverlap", "meshMaxHeight"];
-  const OPTIONAL = new Set(["roomVolume", "bedDepth", "innerDiameter", "maxGap"]);   // empty = 0 (none / auto)
+    "lineWidth", "maxGap", "wavesPerCm", "bandHeight", "pointsPerWave", "meshAperture", "meshWire", "meshOverlap", "meshMaxHeight", "carbonKg"];
+  const OPTIONAL = new Set(["roomVolume", "bedDepth", "innerDiameter", "maxGap", "carbonKg"]);   // empty = 0 (none / auto)
   const fill = (sel, entries) => { $(sel).innerHTML = entries.map(([v, t]) => `<option value="${esc(v)}">${esc(t)}</option>`).join(""); };
   fill("fanPreset", [...C.FAN_PRESETS.map((f) => [f.id, `${f.size} mm ${f.kind.toLowerCase()} (${f.cfm} CFM, ${f.mmH2O} mmH₂O)`]),
     ["custom", "Other square PC fan"], ["round", "Round collar (duct or inline fan)"]]);
@@ -2477,7 +2612,7 @@ return {NOZZLES, PRINT, printedVolume, printTime, grams, metres};
     return v;
   }
   function readForm() {
-    const p = { mode: mode(), fanPreset: $("fanPreset").value, carbonType: $("carbonType").value, wall: $("wall").value, fanControl: $("fanControl").value };
+    const p = { mode: mode(), fanPreset: $("fanPreset").value, carbonType: $("carbonType").value, wall: $("wall").value, fanControl: $("fanControl").value, airPath: $("airPath").value };
     p.fanShape = p.fanPreset === "round" ? "round" : "square";
     for (const k of NUM) p[k] = fromField(k);
     p.pointsPerWave = Math.round(p.pointsPerWave);
@@ -2487,7 +2622,7 @@ return {NOZZLES, PRINT, printedVolume, printTime, grams, metres};
   function fillForm(p) {
     document.querySelector(`input[name=mode][value=${p.mode === "room" ? "room" : "fan"}]`).checked = true;
     if (p.units) { $("qUnit").value = p.units.q; $("pUnit").value = p.units.p; $("vUnit").value = p.units.v; $("acUnit").value = p.units.ac; }
-    $("fanPreset").value = p.fanPreset; $("carbonType").value = p.carbonType; $("wall").value = p.wall || "lattice"; $("fanControl").value = p.fanControl || "full";
+    $("fanPreset").value = p.fanPreset; $("carbonType").value = p.carbonType; $("wall").value = p.wall || "lattice"; $("fanControl").value = p.fanControl || "full"; $("airPath").value = p.airPath || "recirculate";
     for (const k of NUM) $(k).value = toField(k, p[k]);
     modeUI();
   }
@@ -2568,7 +2703,7 @@ return {NOZZLES, PRINT, printedVolume, printTime, grams, metres};
   let saved = null;
   try { saved = JSON.parse(localStorage.getItem("carbonFilter.params") || "null"); } catch (e) { saved = null; }
   fillForm(FORM_DEFAULTS);
-  if (saved && NUM.every((k) => typeof saved[k] === "number")) { try { fillForm({ ...FORM_DEFAULTS, ...saved }); } catch (e) { fillForm(FORM_DEFAULTS); } }
+  if (saved && NUM.every((k) => typeof { ...FORM_DEFAULTS, ...saved }[k] === "number")) { try { fillForm({ ...FORM_DEFAULTS, ...saved }); } catch (e) { fillForm(FORM_DEFAULTS); } }
   syncUnitPrev();
   let roomPick = saved && saved.roomPick || null;
   $("reset").addEventListener("click", () => { roomPick = null; fillForm(FORM_DEFAULTS); syncUnitPrev(); update(); });
@@ -2618,7 +2753,7 @@ return {NOZZLES, PRINT, printedVolume, printTime, grams, metres};
   function heroFigs(p, d) {
     const rows = [
       ["Airflow through filter", qTxt(d.q)],
-      ["Contact time", `${fmt(d.ebct, 2)} <span>s${p.roomVolume > 0 ? ` · ${fmt(d.contactPerHour, 1)} s per hour` : ""}</span>`],
+      ["Contact time", `${fmt(d.ebct, 2)} <span>s</span>${p.roomVolume > 0 ? `<small class="sub">${fmt(d.contactPerHour, 1)} s per hour in all</small>` : ""}`],
       ["Carbon", `${fmt(d.carbonMass, 2)} <span>kg ≈ ${fmt(d.fillVolume, 2)} L</span>`],
       d.fanSpeed < 0.995 ? ["Fan speed", `${Math.round(100 * d.fanSpeed)} <span>% of full</span>`] : ["Fan working point", `${Math.round(100 * d.fanLoad)} <span>% of free air</span>`],
     ];
@@ -2894,6 +3029,7 @@ ${slow ? `<line x1="${x(0)}" y1="${y(p.pMax)}" x2="${x(p.qMax)}" y2="${y(0)}" st
     clearTimeout(timer);
     const id = ++buildId;
     if (!wasm) { setStatus("Loading geometry engine…", "busy"); return; }
+    if (document.body.dataset.view === "simple") { setStatus("Parts are built when the full designer is open"); return; }
     setStatus("Waiting to build parts…", "busy");
     timer = setTimeout(() => buildParts(id, q, d), 600);
   }
@@ -3058,6 +3194,229 @@ ${slow ? `<line x1="${x(0)}" y1="${y(p.pMax)}" x2="${x(p.qMax)}" y2="${y(0)}" st
     }
   }
   $("saveAll").addEventListener("click", () => save("all"));
+
+  // ---- simple view -----------------------------------------------------------
+  function initSimple(openFull) {
+  const $ = (id) => document.getElementById(id.startsWith("s_") ? id : "s_" + id);
+  const num = (id) => { const v = parseFloat(String($(id).value).replace(",", ".")); return Number.isFinite(v) ? v : NaN; };
+  const f1 = (x, d = 1) => (Math.round(x * 10 ** d) / 10 ** d).toLocaleString("en", { maximumFractionDigits: d });
+
+  // ---- sources: what each comparison rests on, and how strong it is ----
+  const SRC = {
+    cdc: { t: "CDC/NIOSH: aim for 5 air changes per hour", u: "https://cdc.gov/niosh/ventilation/prevention/Aim-for-5.html", k: "public-health target" },
+    harvard: { t: "Harvard Healthy Buildings: portable air cleaners, at least 5 per hour", u: "https://healthybuildings.hsph.harvard.edu/wp-content/uploads/2024/08/Harvard-Healthy-Buildings-Program-Portable-Air-Cleaners.pdf", k: "public-health target" },
+    epfl: { t: "EPFL (2024) via AirPropre: 6–8 per hour in rooms with 3D printers", u: "https://airpropre.fr/en/technical-expertise/3d-printing-fumes/", k: "guidance" },
+    grow: { t: "Grow-shop guides: one exchange every 1–3 minutes", u: "https://acinfinity.com/blog/how-to-calculate-required-cfm-for-a-grow-tent/", k: "vendor rule of thumb" },
+    wef: { t: "WEF: industrial odour-control carbon, 2–4 s contact", u: "https://www.wef.org/globalassets/assets-wef/2-resources/online-education/webcasts/presentation-handouts/presentation-handouts-02282019-final.pdf", k: "industry practice" },
+    styrene: { t: "Resin/FDM emission study: a carbon + HEPA purifier removed ~70 % of styrene", u: "https://pmc.ncbi.nlm.nih.gov/articles/PMC12848961/", k: "study" },
+    nevermore: { t: "Nevermore community filters: ~80 g (Micro) to over 1 kg (Max)", u: "https://github.com/Dfdye/Nevermore_Max", k: "community" },
+  };
+  const cite = (...ks) => ks.map((k) => `<a href="${SRC[k].u}" target="_blank" rel="noopener">${SRC[k].t}</a><span class="kind">${SRC[k].k}</span>`).join("<br>");
+
+  // ---- uses: each sets the target and the defaults ----
+  const USES = {
+    room: { short: "room", name: "Room or workshop", desc: "People spend time here; general odours and fumes.", ach: 5, path: "recirculate", size: [400, 300, 250], unit: "0.01",
+      why: "Public-health guidance asks for at least 5 air changes per hour of clean air in occupied rooms.", src: ["cdc", "harvard"] },
+    printroom: { short: "printer room", name: "Room with 3D printers", desc: "Open printers in a room you also work in.", ach: 8, path: "recirculate", size: [300, 300, 250], unit: "0.01",
+      why: "Guidance for rooms with 3D printers is 6–8 air changes per hour, with the printers enclosed or filtered as well.", src: ["epfl"] },
+    fdm: { short: "printer enclosure", name: "FDM printer enclosure", desc: "Closed chamber around one printer, e.g. ASA, ABS, PC. Warm inside.", ach: 30, path: "recirculate", size: [60, 60, 70], unit: "0.01",
+      why: "There is no published standard for printer enclosures. The tool aims for 30 changes per hour: the chamber air passes the carbon every 2 minutes. Community filters run their fans continuously.", src: ["nevermore"] },
+    resin: { short: "resin cabinet", name: "Resin printer & curing station", desc: "A cabinet or tent around a resin printer, wash and cure station.", ach: 20, path: "recirculate", size: [100, 60, 100], unit: "0.01",
+      why: "No published standard for resin cabinets either. The tool aims for 20 changes per hour: every 3 minutes. Venting outside is better if you can.", src: [] },
+    grow: { short: "grow tent", name: "Grow tent", desc: "Odour control; the filter usually sits on the exhaust.", ach: 30, path: "exhaust", size: [120, 120, 200], unit: "0.01",
+      why: "Grow guides replace the tent air every 1–3 minutes (20–60 per hour). The tool aims for every 2 minutes.", src: ["grow"] },
+    custom: { short: "space", name: "Something else", desc: "Set the air changes yourself.", ach: 5, path: "recirculate", size: [100, 100, 100], unit: "0.01",
+      why: "You set the target.", src: [] },
+  };
+  const USE_NOTES = {
+    fdm: ["<b>Heat:</b> ASA and ABS chambers run at about 40–60 °C. Print the filter in ASA or PC, not PETG or PLA, if it sits inside a hot chamber; carbon also holds less when it is warm.",
+      "<b>What it catches:</b> carbon takes up styrene and similar vapours only partly; one study saw about 70 % removed. It does not catch ultrafine particles; add a HEPA filter for those.",
+      "<b>Replacing:</b> swap the carbon when the smell comes back during a print."],
+    resin: ["<b>IPA is the big load:</b> an open wash container evaporates far more alcohol than the printer gives off resin vapour, and alcohol fills carbon quickly. Keep the wash station closed with a lid.",
+      "<b>Vent outside if you can:</b> a duct to a window removes the vapour instead of storing it in the carbon.",
+      "<b>Replacing:</b> swap the carbon when you smell resin or alcohol outside the cabinet."],
+    grow: ["<b>Humidity:</b> damp air shortens the life of the carbon. Keep the humidity in the tent under control.",
+      "<b>Exhaust:</b> with the filter on the exhaust, every bit of air passes the carbon once, so the time in the carbon per pass matters (see Cleaning)."],
+    room: ["<b>Placement:</b> put the filter where the smell starts, and away from a wall so air can reach the whole outside of the filter."],
+    printroom: ["<b>Enclose the printers if you can:</b> filtering at the source works much better than cleaning the whole room. Carbon does not catch ultrafine particles; add a HEPA filter for those."],
+    custom: [],
+  };
+
+  // ---- form ----
+  let use = "fdm";
+  $("uses").innerHTML = Object.entries(USES).map(([k, u]) => `<label class="use"><input type="radio" name="s_use" value="${k}"${k === use ? " checked" : ""}><b>${u.name}</b><span>${u.desc}</span></label>`).join("");
+  $("fan").innerHTML = `<option value="auto">Recommend one for me</option>` + C.FAN_PRESETS.map((f) => `<option value="${f.id}">${f.size} mm ${f.kind.toLowerCase()} (${f.cfm} CFM)</option>`).join("") + `<option value="custom">My own fan…</option>`;
+  $("fan").value = "auto";
+  function setUse(k) {
+    use = k; const u = USES[k];
+    [$("w").value, $("dpt").value, $("h").value] = u.size; $("lenUnit").value = u.unit;
+    document.querySelector(`input[name=s_path][value=${u.path}]`).checked = true;
+    $("ach").value = u.ach; $("achRow").hidden = k !== "custom";
+  }
+  $("uses").addEventListener("change", (e) => { if (e.target.name === "s_use") { setUse(e.target.value); run(); } });
+  $("form").addEventListener("input", run);
+  $("fan").addEventListener("change", () => { $("customFan").hidden = $("fan").value !== "custom"; run(); });
+
+  function params() {
+    const k = Number($("lenUnit").value);
+    const vol = num("w") * num("dpt") * num("h") * k ** 3;
+    const path = document.querySelector("input[name=s_path]:checked").value;
+    const ach = use === "custom" ? num("ach") : USES[use].ach;
+    const ct = $("ctype").value;
+    const base = {
+      ...C.DEFAULTS, roomVolume: vol > 0 ? vol : 0, airChanges: ach > 0 ? ach : 5, airPath: path, fanControl: "full",
+      carbonType: ct, granule: num("gran") > 0 ? num("gran") : 4, bulkDensity: C.CARBON_TYPES[ct].bulkDensity,
+      carbonKg: num("kg") > 0 ? num("kg") : 0, wall: $("wall").value,
+      printerZ: num("pz") > 0 ? num("pz") : 220, printerX: num("pxy") > 0 ? num("pxy") : 220, printerY: num("pxy") > 0 ? num("pxy") : 220,
+    };
+    return { base, vol, path, ach };
+  }
+  const withFan = (base, id) => {
+    if (id === "auto") id = "120-sp";
+    if (id === "custom") return { ...base, fanShape: "square", fanSize: num("fsize") || 120, holeSpacing: 105, qMax: (num("cfm") || 60) * C.FLOW_UNITS.CFM, pMax: (num("mmh2o") || 3.5) * C.PRESSURE_UNITS.mmH2O };
+    const f = C.presetFan(id);
+    return { ...base, fanShape: "square", fanPreset: id, fanSize: f.size, holeSpacing: f.holeSpacing, qMax: f.qMax, pMax: f.pMax };
+  };
+  // Recommend: the fan that meets the target, works comfortably and fits, with the least carbon
+  // (or, with your carbon, the one that cleans most while working comfortably).
+  let pickWhy = "";
+  function pickFan(base) {
+    const rows = C.FAN_PRESETS.map((f) => { const p = withFan(base, f.id); return { id: f.id, d: C.design(p) }; })
+      .filter((r) => r.d.fits.x && r.d.fits.z && r.d.fits.mesh);
+    const comfy = (r) => r.d.fanLoad >= C.TARGETS.fanLoadMin && r.d.fanSpeed >= C.TARGETS.speedMin;
+    const need = base.roomVolume * base.airChanges;
+    const meets = (r) => r.d.q >= 0.97 * need;
+    // 1. comfortable and meets the target: least carbon (or, with your carbon, most air)
+    // 2. comfortable: most air   3. otherwise: the least choked
+    let pool = rows.filter((r) => comfy(r) && meets(r)), by = base.carbonKg > 0 ? (a, b) => b.d.q - a.d.q : (a, b) => a.d.carbonMass - b.d.carbonMass || a.d.q - b.d.q;
+    if (!pool.length) { pool = rows.filter(comfy); by = (a, b) => b.d.q - a.d.q; }
+    if (!pool.length) { pool = rows; by = (a, b) => b.d.fanLoad - a.d.fanLoad; }
+    pool.sort(by);
+    pickWhy = !rows.some((r) => comfy(r) && meets(r)) ? (rows.some(comfy) ? "None of the common PC fans reaches the target; this one moves the most air." : "None of the common PC fans works comfortably with this much carbon; this one copes best.") : base.carbonKg > 0 ? "Picked for you: it cleans the most with your carbon." : "Picked for you: it meets the target with the least carbon.";
+    return pool[0] ? pool[0].id : "120-sp";
+  }
+
+  // ---- comparison scale (log, air changes per hour) ----
+  function achScale(mine, target) {
+    const W = 560, H = 86, l = 10, r = 10, lo = Math.log10(1), hi = Math.log10(300);
+    const x = (v) => l + ((Math.log10(Math.max(1, Math.min(300, v))) - lo) / (hi - lo)) * (W - l - r);
+    // a band, its label right after it (or before it near the right end)
+    const band = (a, b, y, label) => {
+      const after = x(b) + 6 + label.length * 6 < W - r;
+      return `<rect x="${x(a)}" y="${y}" width="${Math.max(3, x(b) - x(a))}" height="14" rx="3" fill="var(--band2)" stroke="var(--muted)" stroke-opacity=".4"/>`
+        + `<text x="${after ? x(b) + 6 : x(a) - 6}" y="${y + 11}" class="lab" text-anchor="${after ? "start" : "end"}">${label}</text>`;
+    };
+    const ticks = [1, 2, 5, 10, 20, 50, 100, 200].map((v) => `<line x1="${x(v)}" x2="${x(v)}" y1="58" y2="62" stroke="var(--muted)"/><text x="${x(v)}" y="74" text-anchor="middle">${v}</text>`).join("");
+    return `<div class="scale"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Air changes per hour: your filter ${f1(mine, 0)}, target ${target}">
+  <rect x="${l}" y="0" width="${W - l - r}" height="60" fill="var(--band)" rx="4"/>
+  ${band(5, 300, 4, "rooms: 5 or more")}${band(6, 8, 22, "rooms with 3D printers: 6–8")}${band(20, 60, 40, "grow tents: 20–60")}
+  <line x1="${x(target)}" x2="${x(target)}" y1="0" y2="60" stroke="var(--muted)" stroke-dasharray="3 3"/>
+  <line x1="${x(mine)}" x2="${x(mine)}" y1="0" y2="62" stroke="var(--accent)" stroke-width="2.5"/>
+  <circle cx="${x(mine)}" cy="62" r="4" fill="var(--accent)"/>
+  ${ticks}<text x="${W - r}" y="84" text-anchor="end">air changes per hour (log scale) · orange: your filter · dashed: target</text></svg></div>`;
+  }
+
+  function run() {
+    const { base, vol, path, ach } = params();
+    const fanId = $("fan").value === "auto" ? pickFan(base) : $("fan").value;
+    const p = withFan(base, fanId);
+    const d = C.design(p);
+    const recirc = path !== "exhaust";
+    const fan = fanId === "custom" ? "your fan" : (() => { const f = C.FAN_PRESETS.find((x) => x.id === fanId); return `a ${f.size} mm ${f.kind.toLowerCase()} fan`; })();
+    $("volOut").textContent = vol > 0 ? `${f1(vol, vol < 1 ? 2 : 1)} m³` : "Enter all three sizes.";
+    $("pathHint").textContent = recirc ? "Back into the same space: many passes, each short." : "Out of the space: one pass, so each must be long enough.";
+
+    const achV = d.airChanges, need = vol * ach;
+    const cph = d.contactPerHour, cphNeed = ach * 0.2;
+    // ---- verdicts ----
+    const clean = recirc
+      ? (achV >= 0.95 * ach && cph >= 0.95 * cphNeed ? "ok" : achV >= 0.6 * ach ? "warn" : "bad")
+      : (achV >= 0.95 * ach && d.ebct >= 0.15 ? "ok" : achV >= 0.6 * ach && d.ebct >= 0.1 ? "warn" : "bad");
+    const fanV = d.fanLoad >= 0.4 ? "ok" : d.fanLoad >= C.TARGETS.fanLoadMin ? "ok" : d.fanLoad >= 0.15 ? "warn" : "bad";
+    const carbonV = base.carbonKg > 0 ? (d.carbonShort ? "warn" : clean === "bad" ? "warn" : "ok") : "ok";
+    const fits = d.fits.x && d.fits.z && d.fits.mesh;
+    const word = { ok: "✓ Good", warn: "⚠ Check", bad: "✕ Not enough" };
+
+    $("answer").innerHTML = vol > 0
+      ? `With ${fan}, this filter passes the air of your ${f1(vol, vol < 1 ? 2 : 1)} m³ ${USES[use].short} through the carbon <b>${f1(achV, achV < 10 ? 1 : 0)} times an hour</b> (target ${f1(ach, 0)}). It holds <b>${f1(d.carbonMass, 2)} kg</b> of carbon and is <b>${f1(d.outerOD, 0)} × ${f1(d.assemblyHeight, 0)} mm</b>.`
+      : "Enter the size of the space.";
+
+    const cards = [];
+    cards.push(`<div class="card wide"><h3>Cleaning <span class="verdict ${clean}">${word[clean]}</span></h3>
+  <div class="big">${f1(achV, achV < 10 ? 1 : 0)} <small>air changes per hour · ${f1(d.q, 0)} m³/h</small></div>
+  <p>${achV >= 0.95 * ach ? (recirc && cph < 0.95 * cphNeed ? `Enough air changes (target ${f1(ach, 0)}), but the air spends too little time in the carbon per hour: more carbon would help.` : `Meets the target of ${f1(ach, 0)} per hour for a ${USES[use].short}.`) : `Below the target of ${f1(ach, 0)} per hour: it would need ${f1(need, 0)} m³/h. ${d.fanLoad < 0.3 ? "More carbon or a smaller fan" : "A stronger fan or a second filter"} would help.`}
+  ${recirc ? `Each pass spends ${f1(d.ebct, 2)} s in the carbon, <b>${f1(cph, 1)} s per hour</b> in all (the tool aims for ${f1(cphNeed, 1)} s).` : `Each pass spends <b>${f1(d.ebct, 2)} s</b> in the carbon (the tool aims for 0.2 s).`}</p>
+  ${achScale(achV, ach)}
+  <details><summary>Why these numbers?</summary>
+  <p>${USES[use].why}</p>
+  <p>${recirc ? "Air that goes back into the space passes the carbon many times. What counts is the time in the carbon per hour: passes per hour × time per pass, which works out to the amount of carbon divided by the size of the space. Short passes are fine; they use the carbon well." : "Air that leaves the space passes the carbon once, so each pass must be long enough. Hobby filters aim for about 0.1–0.2 s; industrial odour control uses 2–4 s, so expect a hobby filter to reduce smells rather than remove them completely."}</p>
+  <p class="src">${cite(...USES[use].src, "wef")}</p></details></div>`);
+
+    cards.push(`<div class="card"><h3>Fan <span class="verdict ${fanV}">${fanV === "ok" ? "✓ Comfortable" : fanV === "warn" ? "⚠ Working hard" : "✕ Choked"}</span></h3>
+  <div class="big">${Math.round(100 * d.fanLoad)} <small>% of its free-air flow</small></div>
+  <p>${fanV === "ok" ? `${fan[0].toUpperCase() + fan.slice(1)} runs at full speed and moves air easily through this filter.` : fanV === "warn" ? "The carbon is a lot for this fan; it moves air, but less than the estimate may suggest." : "The filter is too small or too tight for this fan: it would barely move air."}${$("fan").value === "auto" ? " " + pickWhy : ""}</p>
+  <details><summary>Why?</summary><p>Every filter resists the air. A fan pushing against little resistance moves close to its rated airflow; against a lot, it moves little and may stall. Fans work well above about 30–40 % of their free-air flow. Static-pressure fans cope better with thick filters than airflow fans.</p></details></div>`);
+
+    const have = base.carbonKg;
+    cards.push(`<div class="card"><h3>Charcoal <span class="verdict ${carbonV}">${carbonV === "ok" ? "✓ Good" : "⚠ Check"}</span></h3>
+  <div class="big">${f1(d.carbonMass, 2)} <small>kg · ${f1(d.fillVolume, 1)} L per fill</small></div>
+  <p>${have > 0 ? (d.carbonShort ? `Your ${f1(have, 2)} kg does not all fit: the filter holds ${f1(d.carbonMass, 2)} kg, the rest is a refill.` : `Sized to hold your ${f1(have, 2)} kg.`) + (d.fanLoad < C.TARGETS.fanLoadMin && Number.isFinite(d.carbonForFan) ? ` This fan works comfortably from about ${f1(d.carbonForFan, 1)} kg.` : clean !== "ok" ? " More carbon, or a second filter, would clean better." : "") : `Buy about ${f1(Math.ceil(d.carbonMass * 1.2 * 10) / 10, 1)} kg: one fill plus some to top up after it settles.`} Bed ${d.depth} mm thick.</p>
+  <details><summary>Why?</summary><p>${recirc ? "With the air going back into the space, the amount of carbon decides how much time the air spends in it per hour; the bed is kept thin so the fan is not held back." : "With the air leaving the space, the carbon must be thick enough that each pass lasts long enough."} The amount also decides how long the filter lasts: carbon fills up with what it catches and has to be replaced.${use === "fdm" ? " For comparison, community printer filters hold from about 80 g to over 1 kg." : ""}</p>${use === "fdm" ? `<p class="src">${cite("nevermore")}</p>` : ""}</details></div>`);
+
+    cards.push(`<div class="card wide"><h3>Printing <span class="verdict ${fits ? "ok" : "bad"}">${fits ? "✓ Fits your printer" : "✕ Too big"}</span></h3>
+  <p>${d.wall === "mesh" ? "Wire-mesh filter: a base, two lid rings and a fan holder to print; two pieces of mesh to cut." : "Printed-grid filter: two grids, two lid rings and a fan holder."} Widest part ${f1(Math.max(d.outerOD, d.lidX), 0)} mm, tallest ${f1(d.wall === "mesh" ? Math.max(C.FIXED.meshLid + d.lidAir, d.holder.height) : d.height, 0)} mm. All parts print without supports.</p></div>`);
+    $("cards").innerHTML = cards.join("");
+
+    const un = USE_NOTES[use];
+    const calcNotes = d.notes.filter(([k]) => k !== "info").map(([, t]) => t);
+    $("useNotes").innerHTML = (un.length ? `<h4>Good to know: ${USES[use].name}</h4><ul class="notes">${un.map((t) => `<li>${t}</li>`).join("")}</ul>` : "")
+      + (calcNotes.length ? `<h4 style="margin-top:10px">From the calculation</h4><ul class="notes">${calcNotes.map((t) => `<li>${t}</li>`).join("")}</ul>` : "");
+    $("useNotes").hidden = !un.length && !calcNotes.length;
+    $("limits").innerHTML = `<h4>Limits of this estimate</h4><ul class="notes">
+  <li>It uses typical properties of activated carbon. Real carbons differ, and different carbons catch different vapours: check what yours is made for.</li>
+  <li>It estimates airflow and time in the carbon, not how much of a given vapour is removed. ${use === "fdm" || use === "printroom" ? `In one study a carbon + HEPA purifier removed about 70 % of styrene.` : ""}</li>
+  <li>Fan figures are from data sheets with a straight-line fan curve; real fans move 10–20 % less in the middle of their range.</li></ul>`;
+
+    // hand the settings to the full designer
+    $("open").onclick = () => openFull({ ...p, mode: "fan", fanPreset: fanId === "custom" ? "custom" : fanId });
+    // remember the answers
+    try { localStorage.setItem("carbonFilter.simple", JSON.stringify({ use, path, fields: Object.fromEntries(FIELDS.map((k) => [k, $(k).value])) })); } catch (e) { /* storage unavailable */ }
+    $("s_sources").innerHTML = "<b>Sources for the comparisons</b><br>" + cite(...Object.keys(SRC));
+  }
+  const FIELDS = ["w", "dpt", "h", "lenUnit", "ach", "fan", "cfm", "mmh2o", "fsize", "ctype", "gran", "kg", "wall", "pz", "pxy"];
+  setUse(use);
+  try {
+    const st = JSON.parse(localStorage.getItem("carbonFilter.simple") || "null");
+    if (st && USES[st.use]) {
+      use = st.use; document.querySelector(`input[name=s_use][value=${use}]`).checked = true; setUse(use);
+      for (const [k, v] of Object.entries(st.fields || {})) if (FIELDS.includes(k) && v != null) $(k).value = v;
+      if (st.path) document.querySelector(`input[name=s_path][value=${st.path}]`).checked = true;
+      $("customFan").hidden = $("fan").value !== "custom";
+    }
+  } catch (e) { /* start fresh */ }
+  run();
+  }
+
+  // ---- views ---------------------------------------------------------------------
+  function setView(v) {
+    document.body.dataset.view = v;
+    $("tabSimple").setAttribute("aria-selected", v === "simple"); $("tabFull").setAttribute("aria-selected", v === "full");
+    try { localStorage.setItem("carbonFilter.view", v); } catch (e) { /* storage unavailable */ }
+    if (v === "full") { update(); window.dispatchEvent(new Event("resize")); }
+  }
+  document.querySelector("nav.views").addEventListener("click", (e) => { const b = e.target.closest("button[data-view]"); if (b) setView(b.dataset.view); });
+  initSimple((q) => {
+    roomPick = null;
+    fillForm({ ...FORM_DEFAULTS, ...q });
+    syncUnitPrev(); modeUI();
+    setView("full");
+    window.scrollTo({ top: 0 });
+  });
+  let firstView = "simple";
+  try { firstView = localStorage.getItem("carbonFilter.view") === "full" ? "full" : "simple"; } catch (e) { /* default */ }
+  if (location.hash === "#full") firstView = "full"; else if (location.hash === "#simple") firstView = "simple";
+  document.body.dataset.view = firstView;
+  $("tabSimple").setAttribute("aria-selected", firstView === "simple"); $("tabFull").setAttribute("aria-selected", firstView === "full");
 
   // ---- start -------------------------------------------------------------------
   update();
