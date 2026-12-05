@@ -82,6 +82,9 @@ export const TARGETS = {
   ebctMin: 0.1,               // s, below this capture drops off quickly
   vInnerMax: 0.5,             // m/s, at the inner face of the bed
   fanLoadMin: 0.3,            // operating flow / free-air flow; lower = fan near stall
+  speedMin: 0.3,              // slowest fan speed (share of full) to plan for; many PC fans stop at 20–30 %
+  speedMax: 0.7,              // fastest planned speed for a room-sized filter: reserve for the line
+                              // model's optimism and for dust in the carbon
 };
 export const DEFAULTS = {
   mode: "fan",                // "fan": size the filter for a fan; "room": pick fan and filter for a room
@@ -363,6 +366,57 @@ const innerMax = (p) => p.fanSize;    // the plenum or collar must sit on the li
 // fits the print bed. If it is still too tall, the height is capped and the
 // filter gives less contact time or flow than asked (reported in the notes).
 export function design(p) {
+  const full = designForFan(p);
+  const need = p.roomVolume > 0 ? p.roomVolume * p.airChanges : 0;
+  // A room that needs less air than the fan moves through its own filter
+  // gets a filter sized for the room, and the fan runs slower.
+  const room = need > 0 && need < 0.97 * full.q ? designForFlow(p, need) : null;
+  const d = room && room.hZone < full.hZone ? room : full;
+  d.qRequired = need;
+  d.airChanges = p.roomVolume > 0 ? d.q / p.roomVolume : 0;
+  d.notes = advice(p, d);
+  return d;
+}
+
+// Fan affinity laws: at speed k (share of full speed) the free-air flow
+// scales with k and the pressure with k².
+export const slowedFan = (p, k) => ({ ...p, qMax: k * p.qMax, pMax: k * k * p.pMax });
+
+// Filter for a fixed airflow q (m³/h) below what the fan moves at full speed:
+// tall enough for the target contact time at q, and for the fan to push q at
+// no more than speedMax; then the fan speed that pushes q through it.
+// The working-point target does not apply: the flow is set by the speed, and
+// the line model errs in the middle of the curve, not near its pressure end.
+// Null if that does not fit the printer (the full-speed design then applies).
+function designForFlow(p, q) {
+  const autoI = !(p.innerDiameter > 0), autoD = !(p.bedDepth > 0);
+  const inner = autoI ? autoInner(p) : p.innerDiameter;
+  const depth = autoD ? autoDepth(p) : p.bedDepth;
+  const hEbct = zoneFor((h) => (bed(p, depth, inner, h).volume * 3600) / q >= p.ebct);
+  const hSpeed = zoneFor((h) => operatingPoint(slowedFan(p, TARGETS.speedMax), depth, inner, h) >= q);
+  const cap = zoneMax(p, depth);
+  if (Math.max(hEbct, hSpeed) > cap) return null;
+  const h = Math.max(hEbct, hSpeed);
+  const qFull = operatingPoint(p, depth, inner, h);
+  let lo = 0.01, hi = 1;
+  for (let i = 0; i < 50; i++) {
+    const k = (lo + hi) / 2;
+    if (operatingPoint(slowedFan(p, k), depth, inner, h) < q) lo = k; else hi = k;
+  }
+  const k = hi, ps = slowedFan(p, k);
+  const d = evaluate(ps, depth, inner, h);
+  d.zoneEbct = hEbct; d.zoneLoad = 0; d.zoneSpeed = hSpeed; d.capped = false;
+  d.autoDepth = autoD; d.autoInner = autoI;
+  d.grown = { inner: 0, depth: 0 };
+  d.sizedForRoom = true;
+  d.fanSpeed = k;
+  d.fanCurve = { qMax: ps.qMax, pMax: ps.pMax };
+  d.fullSpeed = { q: qFull, ebct: (bed(p, depth, inner, h).volume * 3600) / qFull };
+  return d;
+}
+
+// Filter sized for the fan at full speed.
+function designForFan(p) {
   const autoI = !(p.innerDiameter > 0), autoD = !(p.bedDepth > 0);
   let inner = autoI ? autoInner(p) : p.innerDiameter;
   let depth = autoD ? autoDepth(p) : p.bedDepth;
@@ -381,9 +435,9 @@ export function design(p) {
   d.zoneEbct = z.hEbct; d.zoneLoad = z.hLoad; d.capped = z.h > cap;
   d.autoDepth = autoD; d.autoInner = autoI;
   d.grown = { inner: inner !== first.inner ? first.inner : 0, depth: depth !== first.depth ? first.depth : 0 };
-  d.qRequired = p.roomVolume > 0 ? p.roomVolume * p.airChanges : 0;
-  d.airChanges = p.roomVolume > 0 ? d.q / p.roomVolume : 0;
-  d.notes = advice(p, d);
+  d.sizedForRoom = false;
+  d.fanSpeed = 1;
+  d.fanCurve = { qMax: p.qMax, pMax: p.pMax };
   return d;
 }
 
@@ -395,9 +449,12 @@ export function roomOptions(p) {
     const fan = presetFan(f.id);
     const q = { ...p, fanShape: "square", fanSize: fan.size, holeSpacing: fan.holeSpacing, qMax: fan.qMax, pMax: fan.pMax, innerDiameter: 0 };
     const d = design(q);
-    return { preset: f.id, fan, design: d, meets: d.q >= need, fits: d.fits.x && d.fits.z && d.fits.mesh };
+    return { preset: f.id, fan, design: d, meets: d.q >= 0.995 * need, fits: d.fits.x && d.fits.z && d.fits.mesh };
   });
-  const ok = rows.filter((r) => r.meets && r.fits).sort((a, b) => a.design.carbonMass - b.design.carbonMass);
+  // fans that need not run slower than speedMin first, then least carbon, then the smaller fan
+  const slow = (r) => (r.design.fanSpeed < TARGETS.speedMin ? 1 : 0);
+  const ok = rows.filter((r) => r.meets && r.fits)
+    .sort((a, b) => slow(a) - slow(b) || a.design.carbonMass - b.design.carbonMass || a.fan.size - b.fan.size);
   return { need, rows, best: ok.length ? ok[0].preset : null };
 }
 
@@ -411,9 +468,13 @@ function advice(p, d) {
   if (d.capped) n.push(["warn", `Height limited by ${lim}: the filter would need ${Math.round(wallHeight(p, d.depth, Math.max(d.zoneEbct, d.zoneLoad)))}+ mm tall walls for the targets, so it gives ${d.ebct.toFixed(2)} s contact time at ${Math.round(100 * d.fanLoad)} % fan flow instead.`]);
   if (d.ebct < TARGETS.ebctMin) n.push(["warn", `Contact time ${d.ebct.toFixed(2)} s is short: below about ${TARGETS.ebctMin} s much of the vapour passes the carbon.`]);
   if (d.vInner > TARGETS.vInnerMax) n.push(["warn", `Air passes the inner face of the bed at ${d.vInner.toFixed(2)} m/s, faster than the ${TARGETS.vInnerMax} m/s aimed for. A taller or wider filter slows it.`]);
-  if (d.fanLoad < TARGETS.fanLoadMin) n.push(["warn", `The fan runs at ${Math.round(100 * d.fanLoad)} % of its free-air flow, close to stall where real fans move less than the line model predicts. A static-pressure fan suits this filter better.`]);
+  if (!d.sizedForRoom && d.fanLoad < TARGETS.fanLoadMin) n.push(["warn", `The fan runs at ${Math.round(100 * d.fanLoad)} % of its free-air flow, close to stall where real fans move less than the line model predicts. A static-pressure fan suits this filter better.`]);
   if (d.gap >= p.granule * 0.75) n.push(["bad", `${isMesh(p) ? "Mesh" : "Grid"} openings of ${d.gap.toFixed(1)} mm are too wide for ${p.granule} mm carbon. Keep them at most half the smallest granule.`]);
   if (isMesh(p) && meshOpen(p) < 0.3) n.push(["warn", `This mesh is only ${Math.round(100 * meshOpen(p))} % open; fine meshes also clog with carbon dust.`]);
-  if (d.qRequired > 0 && d.q < d.qRequired) n.push(["warn", `The fan moves ${Math.round(d.q)} m³/h through this filter; the room needs ${Math.round(d.qRequired)} m³/h for ${p.airChanges} air changes per hour.`]);
+  if (d.sizedForRoom) {
+    n.push(["info", `Sized for the room (${Math.round(d.q * 10) / 10} m³/h): run the fan at about ${Math.round(100 * d.fanSpeed)} % speed, with PWM or a fan speed controller. At full speed it would push ${Math.round(d.fullSpeed.q)} m³/h through this filter, at only ${d.fullSpeed.ebct.toFixed(2)} s contact time.`]);
+    if (d.fanSpeed < TARGETS.speedMin) n.push(["warn", `${Math.round(100 * d.fanSpeed)} % speed is slower than many PC fans run reliably (they often stop at 20–30 %). A smaller fan suits this room better, or let it run faster for more air changes.`]);
+  }
+  if (d.qRequired > 0 && d.q < 0.995 * d.qRequired) n.push(["warn", `The fan moves ${Math.round(d.q)} m³/h through this filter; the room needs ${Math.round(d.qRequired)} m³/h for ${p.airChanges} air changes per hour.`]);
   return n;
 }

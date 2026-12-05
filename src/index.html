@@ -468,7 +468,7 @@ window.__loaded = {};
       ["Airflow through filter", qTxt(d.q)],
       ["Contact time", `${fmt(d.ebct, 2)} <span>s</span>`],
       ["Carbon", `${fmt(d.carbonMass, 2)} <span>kg ≈ ${fmt(d.fillVolume, 2)} L</span>`],
-      ["Fan working point", `${Math.round(100 * d.fanLoad)} <span>% of free air</span>`],
+      d.fanSpeed < 0.995 ? ["Fan speed", `${Math.round(100 * d.fanSpeed)} <span>% of full</span>`] : ["Fan working point", `${Math.round(100 * d.fanLoad)} <span>% of free air</span>`],
     ];
     if (p.roomVolume > 0) rows.push(["Air changes", `${fmt(d.airChanges, d.airChanges < 10 ? 1 : 0)} <span>per hour</span>`]);
     $("hero").innerHTML = rows.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join("");
@@ -496,7 +496,7 @@ window.__loaded = {};
     ];
     rows.push(
       ["Carbon bed Ø", `${fmt(d.outerBedD, 0)} / ${fmt(d.inner, 0)}`, `depth ${fmt(d.depth, 0)}${d.autoDepth ? " (auto)" : ""}`],
-      ["Perforated height", `${fmt(d.hZone, 0)}`, `${d.zoneLoad >= d.zoneEbct ? "set by fan working point" : "set by contact time"}`],
+      ["Perforated height", `${fmt(d.hZone, 0)}`, d.sizedForRoom ? (d.zoneSpeed > d.zoneEbct ? "set by fan speed reserve" : "set by contact time") : (d.zoneLoad >= d.zoneEbct ? "set by fan working point" : "set by contact time")],
       ["Closed band at top", `${fmt(d.topBand, 0)}`, "carbon settling"],
       ["Inner tube inside Ø", `${fmt(d.innerID)}`, ""],
       ["Assembled height", `${fmt(d.assemblyHeight, 0)}`, "without fan"],
@@ -527,8 +527,9 @@ window.__loaded = {};
     const N = 60, pts = [];
     for (let i = 0; i <= N; i++) { const q = (p.qMax * i) / N; pts.push(`${x(q).toFixed(1)},${y(sys(q)).toFixed(1)}`); }
     const ox = x(d.q), oy = y(d.loss.total);
-    const fanLabelY = y(p.pMax * 0.88);
-    const fanLabelX = x(p.qMax * 0.12) + 6;
+    const fc = d.fanCurve, slow = d.fanSpeed < 0.995;
+    const fanLabelY = slow ? y(fc.pMax * 0.4) - 8 : y(fc.pMax * 0.88);
+    const fanLabelX = slow ? x(fc.qMax * 0.6) : x(fc.qMax * 0.12) + 6;
     // filter label: where the curve leaves the plot or at its end
     let lq = p.qMax;
     for (let i = 0; i <= N; i++) { const q = (p.qMax * i) / N; if (pShow(sys(q)) > pMaxS * 0.96) { lq = (p.qMax * (i - 1)) / N; break; } }
@@ -538,12 +539,13 @@ window.__loaded = {};
 <defs><clipPath id="plotclip"><rect x="${m.l}" y="${m.t}" width="${W - m.l - m.r}" height="${H - m.t - m.b}"/></clipPath></defs>
 <g class="axis">${g}<text x="${(W + m.l) / 2}" y="${H - 4}" text-anchor="middle">Airflow (${esc(qU().replace("m3", "m³"))})</text><text transform="translate(12 ${(H - m.b + m.t) / 2}) rotate(-90)" text-anchor="middle">Pressure (${esc(pU().replace("H2O", "H₂O"))})</text></g>
 <g clip-path="url(#plotclip)">
-<line x1="${x(0)}" y1="${y(p.pMax)}" x2="${x(p.qMax)}" y2="${y(0)}" stroke="var(--series-fan)" stroke-width="2" stroke-linecap="round"/>
+${slow ? `<line x1="${x(0)}" y1="${y(p.pMax)}" x2="${x(p.qMax)}" y2="${y(0)}" stroke="var(--series-fan)" stroke-width="1.5" stroke-dasharray="4 4" opacity="0.6"/>` : ""}
+<line x1="${x(0)}" y1="${y(fc.pMax)}" x2="${x(fc.qMax)}" y2="${y(0)}" stroke="var(--series-fan)" stroke-width="2" stroke-linecap="round"/>
 <polyline points="${pts.join(" ")}" fill="none" stroke="var(--series-filter)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
 </g>
 <circle cx="${ox}" cy="${oy}" r="5" fill="var(--ink)" stroke="var(--panel)" stroke-width="2"/>
 <text class="dlabel" x="${ox + 9}" y="${oy - 8}">working point</text>
-<text class="dlabel" x="${fanLabelX}" y="${fanLabelY}">Fan</text>
+<text class="dlabel" x="${fanLabelX}" y="${fanLabelY}">${slow ? `Fan at ${Math.round(100 * d.fanSpeed)} %` : "Fan"}</text>${slow ? `<text class="dlabel" x="${x(p.qMax * 0.5) + 6}" y="${y(p.pMax * 0.5) - 6}">full speed</text>` : ""}
 <text class="dlabel" x="${flx - 6}" y="${fly + 14}" text-anchor="end">Filter</text>
 <line id="xh" x1="0" x2="0" y1="${m.t}" y2="${H - m.b}" stroke="var(--muted)" stroke-width="1" stroke-dasharray="3 3" visibility="hidden"/>
 <rect id="hit" x="${m.l}" y="${m.t}" width="${W - m.l - m.r}" height="${H - m.t - m.b}" fill="transparent"/>
@@ -554,7 +556,7 @@ window.__loaded = {};
       const q = Math.max(0, Math.min(1, (sx - m.l) / (W - m.l - m.r))) * p.qMax;
       xh.setAttribute("x1", x(q)); xh.setAttribute("x2", x(q)); xh.setAttribute("visibility", "visible");
       tt.hidden = false;
-      tt.innerHTML = `<b>${qTxt(q).replace(/<\/?span>/g, "")}</b><br><span style="color:var(--series-fan)">━</span> Fan <span>${fmt(pShow(C.fanPressure(p, q)), pDec())}</span><br><span style="color:var(--series-filter)">━</span> Filter <span>${fmt(pShow(sys(q)), pDec())}</span> ${esc(pU().replace("H2O", "H₂O"))}`;
+      tt.innerHTML = `<b>${qTxt(q).replace(/<\/?span>/g, "")}</b><br><span style="color:var(--series-fan)">━</span> Fan${slow ? ` at ${Math.round(100 * d.fanSpeed)} %` : ""} <span>${fmt(pShow(Math.max(0, C.fanPressure({ ...p, ...fc }, q))), pDec())}</span><br><span style="color:var(--series-filter)">━</span> Filter <span>${fmt(pShow(sys(q)), pDec())}</span> ${esc(pU().replace("H2O", "H₂O"))}`;
       const px = (x(q) / W) * r.width;
       tt.style.left = `${Math.min(px + 12, r.width - tt.offsetWidth)}px`;
       tt.style.top = `${(m.t / H) * r.height + 24}px`;
@@ -563,7 +565,7 @@ window.__loaded = {};
     svg.querySelector("#hit").addEventListener("pointerleave", () => { tt.hidden = true; xh.setAttribute("visibility", "hidden"); });
     const rows = [0, 0.2, 0.4, 0.6, 0.8, 1].map((f) => f * p.qMax);
     $("curveTable").innerHTML = `<thead><tr><th>Airflow ${esc(qU())}</th><th>Fan ${esc(pU())}</th><th>Filter ${esc(pU())}</th></tr></thead><tbody>`
-      + rows.map((q) => `<tr><td>${fmt(qShow(q))}</td><td>${fmt(pShow(C.fanPressure(p, q)), pDec())}</td><td>${fmt(pShow(sys(q)), pDec())}</td></tr>`).join("") + "</tbody>";
+      + rows.map((q) => `<tr><td>${fmt(qShow(q))}</td><td>${fmt(pShow(Math.max(0, C.fanPressure({ ...p, ...d.fanCurve }, q))), pDec())}</td><td>${fmt(pShow(sys(q)), pDec())}</td></tr>`).join("") + "</tbody>";
   }
 
   function roomTable(p, r) {
@@ -792,6 +794,7 @@ window.__loaded = {};
     L.push(`  Pressure drop               ${f(d.loss.total)} Pa (bed ${f(d.loss.bed)}, ${d.mesh ? "mesh" : "grids"} ${f(d.loss.grids)}, fan inlet ${f(d.loss.inlet)}${d.loss.duct ? `, duct ${f(d.loss.duct)}` : ""})`);
     L.push(`  Contact time                ${f(d.ebct, 2)} s (target ${p.ebct} s)`);
     if (p.roomVolume > 0) L.push(`  Room ${f(p.roomVolume, 2)} m³: ${f(d.airChanges)} air changes per hour`);
+    if (d.fanSpeed < 0.995) L.push(`  Fan speed                   about ${Math.round(100 * d.fanSpeed)} % of full (sized for the room; PWM or a speed controller)`);
     L.push("", "CARBON");
     L.push(`  ${C.CARBON_TYPES[p.carbonType].label}, ${p.granule} mm, bulk density ${p.bulkDensity} kg/m³`);
     L.push(`  ${f(d.fillVolume, 2)} L ≈ ${f(d.carbonMass, 2)} kg to fill the walls to the top`, "");
