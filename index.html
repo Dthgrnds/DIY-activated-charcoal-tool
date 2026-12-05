@@ -329,7 +329,7 @@ nav.views button[aria-selected="true"] { background: var(--accent); color: var(-
 
     <fieldset>
       <h2>Sizing</h2>
-      <div class="row"><label for="ebct">Contact time <span class="unit">s</span><small>Time the air spends in the carbon.</small></label><input id="ebct" type="text" inputmode="decimal" data-step="0.05"></div>
+      <div class="row"><label for="ebct">Contact time <span class="unit">s</span><small>Time the air spends in the carbon per pass. Commercial odour filters: about 0.1 s.</small></label><input id="ebct" type="text" inputmode="decimal" data-step="0.05"></div>
       <div class="row"><label for="fanLoad">Fan working point <span class="unit">%</span><small>Flow through the filter, as a share of the fan's free-air flow.</small></label><input id="fanLoad" type="text" inputmode="decimal" data-step="5"></div>
       <div class="row"><label for="bedDepth">Bed depth <span class="unit">mm</span><small>Radial thickness of the carbon. Empty = auto.</small></label><input id="bedDepth" type="text" inputmode="decimal" data-step="5" placeholder="auto"></div>
       <div class="row"><label for="innerDiameter">Inner diameter <span class="unit">mm</span><small>Carbon bed, inside. Empty = auto.</small></label><input id="innerDiameter" type="text" inputmode="decimal" data-step="5" placeholder="auto"></div>
@@ -1792,7 +1792,7 @@ const K_DUCT_FITTINGS = 1.5;  // one bend + exit
 
 // ---- design targets and fixed geometry ---------------------------------------------
 const TARGETS = {
-  ebctMin: 0.1,
+  ebctMin: 0.05,              // s; commercial odour filters are rated at about 0.1 s
   ebctMinPass: 0.03,          // per pass, recirculating at full speed through a thin bed               // s, below this capture drops off quickly
   vInnerMax: 0.5,             // m/s, at the inner face of the bed
   fanLoadMin: 0.3,            // operating flow / free-air flow; lower = fan near stall
@@ -1816,7 +1816,7 @@ const DEFAULTS = {
   carbonKg: 0,                // carbon you have (kg); > 0 sizes the filter to hold it
   granule: 4,                 // mm, smallest typical granule / pellet diameter
   bulkDensity: 480,           // kg/m³
-  ebct: 0.2,                  // s, target empty-bed contact time
+  ebct: 0.1,                  // s, target empty-bed contact time
   fanLoad: 0.4,               // design working point: flow / free-air flow of the fan
   bedDepth: 0,                // mm, radial carbon thickness (0 = auto)
   innerDiameter: 0,           // mm, inner tube = carbon bed inner diameter (0 = auto)
@@ -2247,6 +2247,22 @@ function designForFan(p) {
   const first = { inner, depth };
   const fitsX = (d, i) => evaluate(p, d, i, FIXED.minZone).fits.x;
   const tall = (d, i) => wallHeight(p, d, zoneHeights(p, d, i).h) > heightLimit(p);
+  // A weak fan needs a large bed area to pass its air; with a deep bed that
+  // area holds more carbon than the contact time needs (carbon ∝ depth² for
+  // the same pressure). Take the depth, from thin to normal, with the least
+  // carbon that still meets both targets and fits.
+  if (autoD) {
+    let best = null;
+    for (let dep = thinDepth(p); dep <= depth; dep += FIXED.depthStep) {
+      let i = inner;
+      if (autoI) while (tall(dep, i) && i + FIXED.depthStep <= innerMax(p) && fitsX(dep, i + FIXED.depthStep)) i += FIXED.depthStep;
+      if (tall(dep, i) || !fitsX(dep, i)) continue;
+      const m = evaluate(p, dep, i, zoneHeights(p, dep, i).h).carbonMass;
+      if (!best || m < best.m - 1e-9) best = { dep, i, m };
+    }
+    if (best) { depth = best.dep; inner = best.i; }
+    first.depth = depth;
+  }
   if (autoI) while (tall(depth, inner) && inner + FIXED.depthStep <= innerMax(p) && fitsX(depth, inner + FIXED.depthStep)) inner += FIXED.depthStep;
   if (autoD) {
     // deepen only while it lowers the height (it helps contact time, not flow)
@@ -2293,7 +2309,7 @@ function advice(p, d) {
   if (d.capped) n.push(["warn", `Height limited by ${lim}: the filter would need ${Math.round(wallHeight(p, d.depth, Math.max(d.zoneEbct, d.zoneLoad)))}+ mm tall walls for the targets, so it gives ${d.ebct.toFixed(2)} s contact time at ${Math.round(100 * d.fanLoad)} % fan flow instead.`]);
   if (d.fullSpeedRoom ? d.ebct < TARGETS.ebctMinPass : d.ebct < TARGETS.ebctMin) n.push(["warn", d.fullSpeedRoom
     ? `Each pass is only ${d.ebct.toFixed(3)} s in the carbon; below about ${TARGETS.ebctMinPass} s air may slip through a bed this thin. A smaller fan, or the slowed option, suits this room better.`
-    : `Contact time ${d.ebct.toFixed(2)} s is short: below about ${TARGETS.ebctMin} s much of the vapour passes the carbon.`]);
+    : `Contact time ${d.ebct.toFixed(2)} s is short: commercial odour filters are rated at about 0.1 s, and below about ${TARGETS.ebctMin} s much of the vapour passes the carbon.`]);
   if (d.vInner > TARGETS.vInnerMax) n.push(["warn", `Air passes the inner face of the bed at ${d.vInner.toFixed(2)} m/s, faster than the ${TARGETS.vInnerMax} m/s aimed for. A taller or wider filter slows it.`]);
   if (d.sizedForCarbon && d.fanLoad < TARGETS.fanLoadMin) n.push(["warn", `${p.carbonKg} kg is too little carbon for this fan: the filter chokes it to ${Math.round(100 * d.fanLoad)} % of its free-air flow, near stall. ${Number.isFinite(d.carbonForFan) ? `It works comfortably from about ${d.carbonForFan.toFixed(1)} kg, or use a smaller fan.` : "Use a smaller fan."}`]);
   else if (!d.sizedForRoom && d.fanLoad < TARGETS.fanLoadMin) n.push(["warn", `The fan runs at ${Math.round(100 * d.fanLoad)} % of its free-air flow, close to stall where real fans move less than the line model predicts. A static-pressure fan suits this filter better.`]);
@@ -3249,6 +3265,8 @@ ${slow ? `<line x1="${x(0)}" y1="${y(p.pMax)}" x2="${x(p.qMax)}" y2="${y(0)}" st
     wef: { t: "WEF: industrial odour-control carbon, 2–4 s contact", u: "https://www.wef.org/globalassets/assets-wef/2-resources/online-education/webcasts/presentation-handouts/presentation-handouts-02282019-final.pdf", k: "industry practice" },
     styrene: { t: "Resin/FDM emission study: a carbon + HEPA purifier removed ~70 % of styrene", u: "https://pmc.ncbi.nlm.nih.gov/articles/PMC12848961/", k: "study" },
     nevermore: { t: "Nevermore community filters: ~80 g (Micro) to over 1 kg (Max)", u: "https://github.com/Dfdye/Nevermore_Max", k: "community" },
+    canlite: { t: "Can-Lite 4\" grow filter: 250 CFM (425 m³/h), 2.6 kg carbon, 2\" bed", u: "https://hydrobuilder.com/products/can-filter-can-lite-carbon-filter-4-inch-x-15-inch-250-cfm", k: "retailer data sheet" },
+    dwell: { t: "Odour-filter sizing: maximum airflow set by a minimum 0.1 s dwell time", u: "https://camdocs.camden.gov.uk/CMWebDrawer/Record/9343531/file/document", k: "planning document" },
     duct4: { t: "AC Infinity Cloudline S4, 100 mm inline fan: 205 CFM, 223 Pa", u: "https://acinfinity.com/hydroponics-growers/ventilation/inline-fan-systems/cloudline-pro-s4-quiet-inline-duct-fan-system-with-speed-controller-4-inch/", k: "data sheet" },
     duct6: { t: "AC Infinity Cloudline S6, 150 mm inline fan: about 400 CFM, 503 Pa", u: "https://acinfinity.com/hydroponics-growers/ventilation/inline-fan-systems/cloudline-pro-s6-quiet-inline-duct-fan-system-with-speed-controller-6-inch", k: "data sheet" },
   };
@@ -3389,11 +3407,11 @@ ${slow ? `<line x1="${x(0)}" y1="${y(p.pMax)}" x2="${x(p.qMax)}" y2="${y(0)}" st
     const recMeets = recId !== fanId && recD.q >= 0.97 * need;
     const howToReach = short ? (d.fanLoad < 0.3 ? "More carbon or a smaller fan would help."
       : `${nFilters <= 6 ? `${nFilters} filters like this one, side by side, would reach it` : "It would take many filters like this one"}${recMeets ? `; or ${fanName(recId)} reaches it with one filter (choose “Recommend one for me”)` : !duct ? "; or a stronger fan, such as an inline duct fan" : ""}.`) : "";
-    const cph = d.contactPerHour, cphNeed = ach * 0.2;
+    const cph = d.contactPerHour, cphNeed = ach * C.DEFAULTS.ebct;
     // ---- verdicts ----
     const clean = recirc
       ? (achV >= 0.95 * ach && cph >= 0.95 * cphNeed ? "ok" : achV >= 0.6 * ach ? "warn" : "bad")
-      : (achV >= 0.95 * ach && d.ebct >= 0.15 ? "ok" : achV >= 0.6 * ach && d.ebct >= 0.1 ? "warn" : "bad");
+      : (achV >= 0.95 * ach && d.ebct >= 0.09 ? "ok" : achV >= 0.6 * ach && d.ebct >= 0.05 ? "warn" : "bad");
     const fanV = d.fanLoad >= 0.4 ? "ok" : d.fanLoad >= C.TARGETS.fanLoadMin ? "ok" : d.fanLoad >= 0.15 ? "warn" : "bad";
     const carbonV = base.carbonKg > 0 ? (d.carbonShort ? "warn" : clean === "bad" ? "warn" : "ok") : "ok";
     const fits = d.fits.x && d.fits.z && d.fits.mesh;
@@ -3407,12 +3425,12 @@ ${slow ? `<line x1="${x(0)}" y1="${y(p.pMax)}" x2="${x(p.qMax)}" y2="${y(0)}" st
     cards.push(`<div class="card wide"><h3>Cleaning <span class="verdict ${clean}">${word[clean]}</span></h3>
   <div class="big">${f1(achV, achV < 10 ? 1 : 0)} <small>air changes per hour · ${f1(d.q, 0)} m³/h</small></div>
   <p>${achV >= 0.95 * ach ? (recirc && cph < 0.95 * cphNeed ? `Enough air changes (target ${f1(ach, 0)}), but the air spends too little time in the carbon per hour: more carbon would help${d.mostAir || !fits ? ", in a second filter (this one is as big as your printer allows)" : ""}.` : `Meets the target of ${f1(ach, 0)} per hour for a ${USES[use].short}.`) : `Below the target of ${f1(ach, 0)} per hour: it would need ${f1(need, 0)} m³/h. ${howToReach}`}
-  ${recirc ? `Each pass spends ${f1(d.ebct, 2)} s in the carbon, <b>${f1(cph, 1)} s per hour</b> in all (the tool aims for ${f1(cphNeed, 1)} s).` : `Each pass spends <b>${f1(d.ebct, 2)} s</b> in the carbon (the tool aims for 0.2 s).`}</p>
+  ${recirc ? `Each pass spends ${f1(d.ebct, 2)} s in the carbon, <b>${f1(cph, 1)} s per hour</b> in all (the tool aims for ${f1(cphNeed, 1)} s).` : `Each pass spends <b>${f1(d.ebct, 2)} s</b> in the carbon (the tool aims for ${f1(C.DEFAULTS.ebct, 1)} s, like commercial odour filters).`}</p>
   ${achScale(achV, ach)}
   <details><summary>Why these numbers?</summary>
   <p>${USES[use].why}</p>
-  <p>${recirc ? "Air that goes back into the space passes the carbon many times. What counts is the time in the carbon per hour: passes per hour × time per pass, which works out to the amount of carbon divided by the size of the space. Short passes are fine; they use the carbon well." : "Air that leaves the space passes the carbon once, so each pass must be long enough. Hobby filters aim for about 0.1–0.2 s; industrial odour control uses 2–4 s, so expect a hobby filter to reduce smells rather than remove them completely."}</p>
-  <p class="src">${cite(...USES[use].src, "wef")}</p></details></div>`);
+  <p>${recirc ? "Air that goes back into the space passes the carbon many times. What counts is the time in the carbon per hour: passes per hour × time per pass, which works out to the amount of carbon divided by the size of the space. Short passes are fine; they use the carbon well." : "Air that leaves the space passes the carbon once, so each pass must be long enough. Commercial grow-room and kitchen odour filters are rated at about 0.1 s; industrial odour control uses 2–4 s, so expect a filter like this to reduce smells rather than remove them completely."}</p>
+  <p class="src">${cite(...USES[use].src, "dwell", "wef")}</p></details></div>`);
 
     cards.push(`<div class="card"><h3>Fan <span class="verdict ${fanV}">${fanV === "ok" ? "✓ Comfortable" : fanV === "warn" ? "⚠ Working hard" : "✕ Choked"}</span></h3>
   <div class="big">${Math.round(100 * d.fanLoad)} <small>% of its free-air flow</small></div>
@@ -3420,10 +3438,15 @@ ${slow ? `<line x1="${x(0)}" y1="${y(p.pMax)}" x2="${x(p.qMax)}" y2="${y(0)}" st
   <details><summary>Why?</summary><p>Every filter resists the air. A fan pushing against little resistance moves close to its rated airflow; against a lot, it moves little and may stall. Fans work well above about 30–40 % of their free-air flow. Static-pressure fans cope better with thick filters than airflow fans.</p><p>${duct ? "An inline duct fan (mixed-flow) builds 200–500 Pa against the 10–35 Pa of a PC fan, so it pushes far more air through the same carbon. It is louder and needs mains power; the filter gets a round collar that the fan's spigot slides into." : "A bigger PC fan is not always better: a larger fan moves more air in the open but builds little more pressure, so through carbon it gains less than its rating suggests, and the filter gets wider to fit it. For much more air, an inline duct fan builds about ten times the pressure."}</p><p class="src">${cite("duct4", "duct6")}</p></details></div>`);
 
     const have = base.carbonKg;
+    // carbon the space needs for the target, whatever the fan
+    const spaceKg = (recirc ? (cphNeed * vol) / 3600 : (need / 3600) * C.DEFAULTS.ebct) * base.bulkDensity;
     cards.push(`<div class="card"><h3>Charcoal <span class="verdict ${carbonV}">${carbonV === "ok" ? "✓ Good" : "⚠ Check"}</span></h3>
   <div class="big">${f1(d.carbonMass, 2)} <small>kg · ${f1(d.fillVolume, 1)} L per fill</small></div>
-  <p>${have > 0 ? (d.carbonShort ? `Your ${f1(have, 2)} kg does not all fit: the filter holds ${f1(d.carbonMass, 2)} kg, the rest is a refill.` : `Sized to hold your ${f1(have, 2)} kg.`) + (d.fanLoad < C.TARGETS.fanLoadMin && Number.isFinite(d.carbonForFan) ? ` This fan works comfortably from about ${f1(d.carbonForFan, 1)} kg.` : clean !== "ok" ? " More carbon, or a second filter, would clean better." : "") : `Buy about ${f1(Math.ceil(d.carbonMass * 1.2 * 10) / 10, 1)} kg: one fill plus some to top up after it settles.`} Bed ${d.depth} mm thick.</p>
-  <details><summary>Why?</summary><p>${recirc ? "With the air going back into the space, the amount of carbon decides how much time the air spends in it per hour; the bed is kept thin so the fan is not held back." : "With the air leaving the space, the carbon must be thick enough that each pass lasts long enough."} The amount also decides how long the filter lasts: carbon fills up with what it catches and has to be replaced.${use === "fdm" ? " For comparison, community printer filters hold from about 80 g to over 1 kg." : ""}</p>${use === "fdm" ? `<p class="src">${cite("nevermore")}</p>` : ""}</details></div>`);
+  <p>${have > 0 ? (d.carbonShort ? `Your ${f1(have, 2)} kg does not all fit: the filter holds ${f1(d.carbonMass, 2)} kg, the rest is a refill.` : `Sized to hold your ${f1(have, 2)} kg.`) + (d.fanLoad < C.TARGETS.fanLoadMin && Number.isFinite(d.carbonForFan) ? ` This fan works comfortably from about ${f1(d.carbonForFan, 1)} kg.` : clean !== "ok" ? " More carbon, or a second filter, would clean better." : "") : `Buy about ${f1(Math.ceil(d.carbonMass * 1.2 * 10) / 10, 1)} kg: one fill plus some to top up after it settles.`} Bed ${d.depth} mm thick.${have > 0 || !(spaceKg > 0) || d.carbonMass < 1.5 * spaceKg ? "" : ` The ${USES[use].short} itself needs only about ${f1(spaceKg, spaceKg < 0.1 ? 2 : 1)} kg; ${!recirc && achV > 1.3 * ach ? `this fan moves more air than that (${f1(achV, 0)} instead of ${f1(ach, 0)} changes an hour), and each pass out needs its ${f1(C.DEFAULTS.ebct, 1)} s, so the filter needs more. A speed controller on the fan would let a smaller filter do.` : "the rest is what this fan needs to push its air through (see Why?). Less carbon would choke it."}`}</p>
+  <details><summary>Why?</summary><p>${recirc ? "With the air going back into the space, the amount of carbon decides how much time the air spends in it per hour; the bed is kept thin so the fan is not held back." : "With the air leaving the space, the carbon must be thick enough that each pass lasts long enough."} The amount also decides how long the filter lasts: carbon fills up with what it catches and has to be replaced.${use === "fdm" ? " For comparison, community printer filters hold from about 80 g to over 1 kg." : ""}</p>
+  <p><b>Why so much carbon for a small fan?</b> A PC fan pushes with very little pressure: ${Math.round(p.pMax)} Pa at most for this one${duct ? "" : ", about a tenth of an inline duct fan"}. To get its air through, the carbon must be spread over a large area so the air crosses it slowly, and a bed needs some depth (here ${d.depth} mm, about five granules) so air cannot slip through gaps. Area × depth is the carbon. Roughly, carbon ≈ airflow × depth² ÷ fan pressure: a fan with ten times the pressure needs a tenth of the carbon for the same air.</p>
+  <p>This filter: <b>${f1(1000 * d.carbonMass / d.q, 0)} g of carbon per m³/h</b> of air. A commercial grow filter driven by an inline duct fan (Can-Lite 4″: 2.6 kg for 425 m³/h) uses about 6 g per m³/h; with the 100 mm inline duct fan this tool comes to about 5.</p>
+  <p class="src">${cite(...(use === "fdm" ? ["nevermore"] : []), "canlite")}</p></details></div>`);
 
     cards.push(`<div class="card wide"><h3>Printing <span class="verdict ${fits ? "ok" : "bad"}">${fits ? "✓ Fits your printer" : "✕ Too big"}</span></h3>
   <p>${d.wall === "mesh" ? "Wire-mesh filter: a base, two lid rings and a fan holder to print; two pieces of mesh to cut." : "Printed-grid filter: two grids, two lid rings and a fan holder."} Widest part ${f1(Math.max(d.outerOD, d.lidX), 0)} mm, tallest ${f1(d.wall === "mesh" ? Math.max(C.FIXED.meshLid + d.lidAir, d.holder.height) : d.height, 0)} mm. All parts print without supports.</p></div>`);

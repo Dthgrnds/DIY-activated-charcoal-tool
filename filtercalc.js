@@ -85,7 +85,7 @@ const K_DUCT_FITTINGS = 1.5;  // one bend + exit
 
 // ---- design targets and fixed geometry ---------------------------------------------
 export const TARGETS = {
-  ebctMin: 0.1,
+  ebctMin: 0.05,              // s; commercial odour filters are rated at about 0.1 s
   ebctMinPass: 0.03,          // per pass, recirculating at full speed through a thin bed               // s, below this capture drops off quickly
   vInnerMax: 0.5,             // m/s, at the inner face of the bed
   fanLoadMin: 0.3,            // operating flow / free-air flow; lower = fan near stall
@@ -109,7 +109,7 @@ export const DEFAULTS = {
   carbonKg: 0,                // carbon you have (kg); > 0 sizes the filter to hold it
   granule: 4,                 // mm, smallest typical granule / pellet diameter
   bulkDensity: 480,           // kg/m³
-  ebct: 0.2,                  // s, target empty-bed contact time
+  ebct: 0.1,                  // s, target empty-bed contact time
   fanLoad: 0.4,               // design working point: flow / free-air flow of the fan
   bedDepth: 0,                // mm, radial carbon thickness (0 = auto)
   innerDiameter: 0,           // mm, inner tube = carbon bed inner diameter (0 = auto)
@@ -540,6 +540,22 @@ function designForFan(p) {
   const first = { inner, depth };
   const fitsX = (d, i) => evaluate(p, d, i, FIXED.minZone).fits.x;
   const tall = (d, i) => wallHeight(p, d, zoneHeights(p, d, i).h) > heightLimit(p);
+  // A weak fan needs a large bed area to pass its air; with a deep bed that
+  // area holds more carbon than the contact time needs (carbon ∝ depth² for
+  // the same pressure). Take the depth, from thin to normal, with the least
+  // carbon that still meets both targets and fits.
+  if (autoD) {
+    let best = null;
+    for (let dep = thinDepth(p); dep <= depth; dep += FIXED.depthStep) {
+      let i = inner;
+      if (autoI) while (tall(dep, i) && i + FIXED.depthStep <= innerMax(p) && fitsX(dep, i + FIXED.depthStep)) i += FIXED.depthStep;
+      if (tall(dep, i) || !fitsX(dep, i)) continue;
+      const m = evaluate(p, dep, i, zoneHeights(p, dep, i).h).carbonMass;
+      if (!best || m < best.m - 1e-9) best = { dep, i, m };
+    }
+    if (best) { depth = best.dep; inner = best.i; }
+    first.depth = depth;
+  }
   if (autoI) while (tall(depth, inner) && inner + FIXED.depthStep <= innerMax(p) && fitsX(depth, inner + FIXED.depthStep)) inner += FIXED.depthStep;
   if (autoD) {
     // deepen only while it lowers the height (it helps contact time, not flow)
@@ -586,7 +602,7 @@ function advice(p, d) {
   if (d.capped) n.push(["warn", `Height limited by ${lim}: the filter would need ${Math.round(wallHeight(p, d.depth, Math.max(d.zoneEbct, d.zoneLoad)))}+ mm tall walls for the targets, so it gives ${d.ebct.toFixed(2)} s contact time at ${Math.round(100 * d.fanLoad)} % fan flow instead.`]);
   if (d.fullSpeedRoom ? d.ebct < TARGETS.ebctMinPass : d.ebct < TARGETS.ebctMin) n.push(["warn", d.fullSpeedRoom
     ? `Each pass is only ${d.ebct.toFixed(3)} s in the carbon; below about ${TARGETS.ebctMinPass} s air may slip through a bed this thin. A smaller fan, or the slowed option, suits this room better.`
-    : `Contact time ${d.ebct.toFixed(2)} s is short: below about ${TARGETS.ebctMin} s much of the vapour passes the carbon.`]);
+    : `Contact time ${d.ebct.toFixed(2)} s is short: commercial odour filters are rated at about 0.1 s, and below about ${TARGETS.ebctMin} s much of the vapour passes the carbon.`]);
   if (d.vInner > TARGETS.vInnerMax) n.push(["warn", `Air passes the inner face of the bed at ${d.vInner.toFixed(2)} m/s, faster than the ${TARGETS.vInnerMax} m/s aimed for. A taller or wider filter slows it.`]);
   if (d.sizedForCarbon && d.fanLoad < TARGETS.fanLoadMin) n.push(["warn", `${p.carbonKg} kg is too little carbon for this fan: the filter chokes it to ${Math.round(100 * d.fanLoad)} % of its free-air flow, near stall. ${Number.isFinite(d.carbonForFan) ? `It works comfortably from about ${d.carbonForFan.toFixed(1)} kg, or use a smaller fan.` : "Use a smaller fan."}`]);
   else if (!d.sizedForRoom && d.fanLoad < TARGETS.fanLoadMin) n.push(["warn", `The fan runs at ${Math.round(100 * d.fanLoad)} % of its free-air flow, close to stall where real fans move less than the line model predicts. A static-pressure fan suits this filter better.`]);

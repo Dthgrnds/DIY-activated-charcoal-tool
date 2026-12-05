@@ -58,6 +58,21 @@ Every setting, the 3D view, STL downloads, filament and print time.
 - **Filtered air goes:** back into the space (many short passes) or outside
   (one pass, so the contact time per pass applies).
 
+## How much carbon, and why
+
+Behind a fan, the carbon needed is set less by the contact time than by the
+fan's pressure. Roughly, carbon ≈ airflow × bed depth² ÷ fan pressure: the
+air must cross the bed slowly enough for the fan to push it through, so a weak
+fan needs a large, thin bed. A PC fan builds 10–35 Pa; an inline duct fan
+200–500 Pa. The tool picks the bed depth (from about five granules up) that
+needs the least carbon while meeting the contact time and the fan's working
+point.
+
+Checked against a commercial grow filter: a Can-Lite 4" holds 2.6 kg for
+425 m³/h (about 6 g of carbon per m³/h, 0.05 s at its rated flow). With the
+100 mm inline duct fan preset the tool comes to about 5 g per m³/h; with
+PC fans 15–25 g per m³/h, because of their low pressure.
+
 ## What you get
 
 - Airflow through the filter, contact time, pressure drop and the fan's
@@ -127,7 +142,7 @@ checked against it (same bed pressure drop and fan operating points).
   free-air flow. Real curves sag in the middle, so the flow is optimistic by
   about 10–20 %. That errs on the side of more carbon.
 - **Height:** the perforated height is the larger of two values. One gives
-  the target **contact time** (carbon volume ÷ airflow, default 0.2 s). The
+  the target **contact time** (carbon volume ÷ airflow, default 0.1 s, as commercial grow-room and kitchen odour filters are rated). The
   other lets the fan reach its **working point** (default 40 % of its
   free-air flow).
   - The working point is needed because, with a weak fan, a tiny filter also
