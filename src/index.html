@@ -107,6 +107,8 @@ th:first-child, td:first-child { text-align: left }
 td { font-family: var(--font-data); font-size: 12.5px }
 td:first-child { font-family: var(--font-body); font-size: 13px }
 .scroll { overflow-x: auto }
+#dims .nw { white-space: nowrap }
+#dims tr.total td { font-weight: 600; border-top: 1px solid var(--line) }
 #dims td:nth-child(3) { white-space: normal; font-size: 12px; color: var(--muted) }
 #options tbody tr { cursor: pointer }
 #options tbody tr:hover { background: var(--bg) }
@@ -195,6 +197,8 @@ td:first-child { font-family: var(--font-body); font-size: 13px }
       <div class="row"><label for="printerX">Bed X <span class="unit">mm</span></label><input id="printerX" type="text" inputmode="decimal" data-step="10"></div>
       <div class="row"><label for="printerY">Bed Y <span class="unit">mm</span></label><input id="printerY" type="text" inputmode="decimal" data-step="10"></div>
       <div class="row"><label for="printerZ">Height Z <span class="unit">mm</span></label><input id="printerZ" type="text" inputmode="decimal" data-step="10"></div>
+      <div class="row wide"><label for="nozzle">Nozzle<small>For the filament and print time.</small></label><select id="nozzle" data-print><option value="0.4">0.4 mm</option><option value="0.6">0.6 mm</option><option value="0.8">0.8 mm</option></select></div>
+      <div class="row"><label for="maxFlow">Max flow <span class="unit">mm³/s</span><small>Your hotend's limit for the filament: about 10–15 standard, 25+ high-flow.</small></label><input id="maxFlow" type="text" inputmode="decimal" data-step="1" data-print></div>
     </fieldset>
 
     <details class="adv">
@@ -283,6 +287,7 @@ window.__loaded = {};
 <script>/*__FILTERCALC__*/</script>
 <script>window.__loaded.filtercalc = typeof window.FilterCalc === "object";</script>
 <script>/*__FILTERPARTS__*/</script>
+<script>/*__PRINTEST__*/</script>
 <script>window.__loaded.filterparts = typeof window.FilterParts === "object";</script>
 <script id="wasm-b64" type="application/octet-stream">__WASM_B64__</script>
 <script>
@@ -301,8 +306,9 @@ window.__loaded = {};
     }
     return;
   }
-  const WT = window.WaveTube, C = window.FilterCalc, FP = window.FilterParts;
+  const WT = window.WaveTube, C = window.FilterCalc, FP = window.FilterParts, PE = window.PrintEst;
   const PETG = 1.27;   // g/cm³
+  const hm = (s) => { const m = Math.round(s / 300) * 5; return m >= 60 ? `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ""}` : `${Math.max(5, m)} min`; };
   const fmt = (v, d = 1) => Number.isFinite(v) ? v.toFixed(d) : "–";
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
@@ -441,7 +447,22 @@ window.__loaded = {};
   syncUnitPrev();
   let roomPick = saved && saved.roomPick || null;
   $("reset").addEventListener("click", () => { roomPick = null; fillForm(FORM_DEFAULTS); syncUnitPrev(); update(); });
-  $("params").addEventListener("input", () => update());
+  $("params").addEventListener("input", (e) => { if (!e.target.hasAttribute("data-print")) update(); });
+  // nozzle and max flow only change the estimate, not the parts
+  let printSet = { nozzle: 0.4, maxFlow: 12 };
+  try { printSet = { ...printSet, ...JSON.parse(localStorage.getItem("carbonFilter.print") || "{}") }; } catch (e) { /* keep defaults */ }
+  $("nozzle").value = String(printSet.nozzle); $("maxFlow").value = String(printSet.maxFlow);
+  const readPrint = () => {
+    const n = Number($("nozzle").value), f = parseNum($("maxFlow").value);
+    return { nozzle: PE.NOZZLES.includes(n) ? n : 0.4, maxFlow: Number.isFinite(f) && f > 0 ? Math.min(f, 100) : 12 };
+  };
+  const printChanged = () => {
+    printSet = readPrint();
+    try { localStorage.setItem("carbonFilter.print", JSON.stringify(printSet)); } catch (e) { /* storage unavailable */ }
+    if (current && current.parts) estimate(buildId, current.params, current.design, current.parts);
+  };
+  $("nozzle").addEventListener("change", printChanged);
+  $("maxFlow").addEventListener("input", printChanged);
   $("params").addEventListener("change", () => update());
   $("params").addEventListener("submit", (e) => e.preventDefault());
 
@@ -480,7 +501,8 @@ window.__loaded = {};
     $("hero").innerHTML = rows.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join("");
   }
   function dimsTable(p, d, built) {
-    const g = (k) => built && built[k] ? `${fmt(built[k].stats.volume / 1000 * PETG, 0)} g` : "";
+    const est = current && current.print && built ? current.print : null;
+    const g = (k) => (est && est.parts[k] ? `<span class="nw">${fmt(est.parts[k].g, 0)} g · ${hm(est.parts[k].t)}</span>` : "");
     const F = C.FIXED, m = d.mesh, ringH = F.meshLid + d.lidAir;
     const lidRows = [
       ["Outer lid ring", `Ø ${fmt(2 * d.walls.outerRing[1])} × ${fmt(ringH, 0)}`, g("outerLid")],
@@ -508,7 +530,8 @@ window.__loaded = {};
       ["Assembled height", `${fmt(d.assemblyHeight, 0)}`, "without fan"],
     );
     $("dims").querySelector("tbody").innerHTML = rows.map((r) => `<tr><td>${r[0]}</td><td>${r[1]}</td><td>${r[2]}</td></tr>`).join("")
-      + `<tr><td colspan="3" style="text-align:left;color:var(--muted);font-family:var(--font-body);font-size:12px;border:0;white-space:normal">mm; weights in PETG once the parts are built${m ? "; mesh pieces include the seam overlap" : ""}</td></tr>`;
+      + (est ? `<tr class="total"><td>Print, all parts</td><td>${fmt(est.total.g, 0)} g · ${hm(est.total.t)}</td><td><span class="nw">${fmt(est.total.m, 0)} m of ${PE.PRINT.filament} mm</span></td></tr>` : "")
+      + `<tr><td colspan="3" style="text-align:left;color:var(--muted);font-family:var(--font-body);font-size:12px;border:0;white-space:normal">mm. ${est ? `Filament (PETG) and print time with a ${est.nozzle} mm nozzle at up to ${fmt(est.maxFlow, 0)} mm³/s, layers half the nozzle, 2 walls, 15 % infill; matched to OrcaSlicer estimates within about 15 %.${!m && 2 * PE.PRINT.lineFactor * est.nozzle * 0.85 > p.lineWidth ? ` With this nozzle the ${p.lineWidth} mm grid strips print as two lines about ${fmt(2 * PE.PRINT.lineFactor * est.nozzle * 0.85, 1)} mm wide, which narrows the openings: set the grid line width to ${fmt(2 * est.nozzle, 1)} mm.` : ""}` : "Filament and print time once the parts are built."}${m ? " Mesh pieces include the seam overlap." : ""}</td></tr>`;
     const l = d.loss;
     $("loss").querySelector("tbody").innerHTML = [["Carbon bed", l.bed], [d.mesh ? "Mesh" : "Grids", l.grids], ["Into the fan", l.inlet], ...(l.duct > 0 ? [["Duct", l.duct]] : []), ["Total at working point", l.total]]
       .map(([k, v]) => `<tr><td>${k}</td><td>${pTxt(v)}</td></tr>`).join("");
@@ -680,6 +703,33 @@ ${slow ? `<line x1="${x(0)}" y1="${y(p.pMax)}" x2="${x(p.qMax)}" y2="${y(0)}" st
   // ---- update: calculation now, parts after a pause ------------------------------
   let wasm = null, current = null, timer = null, buildId = 0, shown = null;
   function setStatus(text, cls = "") { statusEl.textContent = text; statusEl.className = "status " + cls; }
+  // Filament and print time per part, for the current nozzle (cached per nozzle).
+  function estimate(id, p, d, parts) {
+    const { nozzle, maxFlow } = printSet;
+    const keys = Object.keys(parts).filter((k) => !(parts[k].pv && parts[k].pv[nozzle] != null));
+    const done = () => {
+      const est = {};
+      for (const [k, v] of Object.entries(parts)) {
+        const lat = !!FP.latticeZone(p, d, k), vol = v.pv[nozzle];
+        est[k] = { vol, g: PE.grams(vol), t: PE.printTime(vol, nozzle, maxFlow, lat) };
+      }
+      const tot = Object.values(est).reduce((a, e) => ({ vol: a.vol + e.vol, g: a.g + e.g, t: a.t + e.t }), { vol: 0, g: 0, t: 0 });
+      current.print = { nozzle, maxFlow, parts: est, total: { ...tot, m: PE.metres(tot.vol) } };
+      dimsTable(p, d, parts);
+    };
+    if (!keys.length) return done();
+    const before = $("status").textContent;
+    setStatus(`Estimating print time for a ${nozzle} mm nozzle…`, "busy");
+    const step = (i) => {
+      if (id !== buildId) return;
+      if (i >= keys.length) { setStatus(before); return done(); }
+      const k = keys[i], v = parts[k];
+      v.pv = v.pv || {};
+      v.pv[nozzle] = PE.printedVolume(wasm, v.mesh, nozzle, FP.latticeZone(p, d, k));
+      setTimeout(() => step(i + 1), 0);
+    };
+    step(0);
+  }
   function setSave(on) { $("saveAll").disabled = !on; $("saveParts").querySelectorAll("button").forEach((b) => (b.disabled = !on)); }
   // part buttons and 3D legend follow the wall type
   let partKeys = "";
@@ -756,6 +806,7 @@ ${slow ? `<line x1="${x(0)}" y1="${y(p.pMax)}" x2="${x(p.qMax)}" y2="${y(0)}" st
       if (bad.length) notes([...d.notes, ["bad", `Not a clean solid: ${bad.join(", ")}. Change a value and try again.`]]);
       setStatus(`Parts built in ${((performance.now() - t0) / 1000).toFixed(1)} s`);
       setSave(true);
+      estimate(id, p, d, made);
     };
     next(0);
   }
@@ -807,7 +858,8 @@ ${slow ? `<line x1="${x(0)}" y1="${y(p.pMax)}" x2="${x(p.qMax)}" y2="${y(0)}" st
     L.push(`  ${C.CARBON_TYPES[p.carbonType].label}, ${p.granule} mm, bulk density ${p.bulkDensity} kg/m³`);
     L.push(`  ${f(d.fillVolume, 2)} L ≈ ${f(d.carbonMass, 2)} kg to fill the walls to the top`, "");
     L.push("PARTS (mm, no supports; every part has a flat face on the bed)");
-    const g = (k) => current.parts ? ` — ${f(current.parts[k].stats.volume / 1000)} cm³ ≈ ${f(current.parts[k].stats.volume / 1000 * PETG, 0)} g PETG` : "";
+    const pr = current.print;
+    const g = (k) => (pr && pr.parts[k] ? ` — about ${f(pr.parts[k].g, 0)} g PETG, ${hm(pr.parts[k].t)}` : "");
     const F = C.FIXED, m = d.mesh;
     if (m) {
       L.push(`  Base            Ø${f(d.outerOD)} × ${f(F.meshFloor + F.slotDepth, 0)}, floor ${F.meshFloor}, two slots ${f(m.slotWidth)} wide × ${F.slotDepth} deep. Print upright.${g("base")}`);
@@ -821,6 +873,7 @@ ${slow ? `<line x1="${x(0)}" y1="${y(p.pMax)}" x2="${x(p.qMax)}" y2="${y(0)}" st
     L.push(d.holder.round
       ? `  Fan holder      Ø${f(d.holder.width)} × ${f(d.holder.height, 0)}, collar for a Ø${p.fanSize} mm spigot. Print upright.${g("fanHolder")}`
       : `  Fan holder      ${f(d.holder.width)} × ${f(d.holder.width)} × ${f(d.holder.height, 0)}, square walls: the fan slots into a ${f(d.holder.pocket)} mm square pocket and rests on four corner posts ${F.plenum} mm above the plate; pilot holes Ø${F.pilotHole} in the posts for M4 self-tapping screws. Print upright.${g("fanHolder")}`);
+    if (pr) L.push(`  Print, all parts: about ${f(pr.total.g, 0)} g PETG (${f(pr.total.m, 0)} m of ${PE.PRINT.filament} mm), ${hm(pr.total.t)} with a ${pr.nozzle} mm nozzle at up to ${f(pr.maxFlow, 0)} mm³/s`);
     L.push(`  Carbon bed  Ø${f(d.outerBedD, 0)} / Ø${f(d.inner, 0)}, depth ${f(d.depth, 0)}, perforated height ${f(d.hZone, 0)}, closed band at the top ${d.topBand}`);
     if (m) {
       L.push("", `MESH TO CUT (${p.meshAperture} mm openings, ${p.meshWire} mm wire, ${Math.round(100 * m.open)} % open)`);

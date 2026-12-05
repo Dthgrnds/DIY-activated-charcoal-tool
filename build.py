@@ -1,7 +1,7 @@
 """Bundle the Carbon Filter Designer into one self-contained HTML file.
 
 Inlines three.js (r128, MIT), OrbitControls, manifold-3d 3.5.5 (Apache-2.0;
-JS and WASM), wavetube.js, filtercalc.js and filterparts.js into
+JS and WASM), wavetube.js, filtercalc.js, filterparts.js and printest.js into
 src/index.html, so the result works offline as a local file and as a hosted
 page (no CDN fetches at run time).
 
@@ -54,6 +54,7 @@ def main() -> None:
         "/*__WAVETUBE__*/": classic((HERE / "wavetube.js").read_text(), "WaveTube"),
         "/*__FILTERCALC__*/": classic((HERE / "filtercalc.js").read_text(), "FilterCalc"),
         "/*__FILTERPARTS__*/": classic((HERE / "filterparts.js").read_text(), "FilterParts"),
+        "/*__PRINTEST__*/": classic((HERE / "printest.js").read_text(), "PrintEst"),
         "__WASM_B64__": base64.b64encode((VENDOR / "manifold.wasm").read_bytes()).decode(),
     }
     for key, value in parts.items():

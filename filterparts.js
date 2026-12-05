@@ -52,6 +52,14 @@ export function gridParams(p, d, which) {
     : { ...base, outerDiameter: d.inner, height: d.height - FIXED.floor, bottomSolid: FIXED.bottomSolid - FIXED.floor, floor: 0 };
 }
 
+// The wave-lattice zone of a grid in its print orientation (for printest.js),
+// or null for a solid part.
+export function latticeZone(p, d, key) {
+  if (d.wall === "mesh" || (key !== "outer" && key !== "inner")) return null;
+  const g = gridParams(p, d, key);
+  return { z0: g.bottomSolid, z1: g.height - g.topSolid, strip: p.lineWidth };
+}
+
 // Where each part sits in the assembled filter: lift (mm) and whether it is
 // turned upside down from its print orientation.
 export function placement(p, d) {

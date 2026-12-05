@@ -59,6 +59,17 @@ JavaScript and WebAssembly). It needs no server or internet connection.
     blades, so air reaches the whole fan. The posts have pilot holes for
     optional M4 screws. A round fan gets a collar instead. Four short pieces
     of 1.75 mm filament locate the holder on the inner lid ring.
+- **Filament and print time** per part and in total, for a 0.4, 0.6 or
+  0.8 mm nozzle and your hotend's maximum flow (mm³/s). The parts are cut
+  into layers like a slicer would: a skin two lines wide and solid top and
+  bottom layers, 15 % infill inside, and the lattice strips solid. The
+  print time comes from the plastic and an effective flow, limited by both
+  the hotend and the print speed for the line size. It was fitted to
+  41 OrcaSlicer estimates (Flashforge Adventurer 5M profile, PETG, layers
+  half the nozzle): filament within 3 % and time within 8 % on average,
+  worst case 18 %. With a standard hotend (about 12 mm³/s for PETG), a larger
+  nozzle saves little time and uses more plastic; it pays off with a
+  high-flow hotend.
 - **Download all** saves a .zip with the STLs, a design sheet (text: parts,
   mesh cut list, assembly steps) and the settings (JSON).
 
@@ -130,6 +141,7 @@ The grids use the wave lattice from the
 
 - `filtercalc.js`: sizing calculation (no DOM, no geometry; runs in Node).
 - `filterparts.js`: the parts for both wall types, on manifold-3d.
+- `printest.js`: filament and print-time estimate.
 - `wavetube.js`: wave-lattice tube core, copied from the Wave Tube Generator.
 - `src/index.html`: the page (form, 3D view, chart, downloads).
 - `vendor/`: three.js r128 and manifold-3d 3.5.5, with their licenses.
@@ -141,6 +153,8 @@ The grids use the wave lattice from the
   - `parts-check.mjs` builds the parts and checks that they are closed
     solids of the expected size.
   - `export-stl.mjs` writes the STLs.
+  - `print-check.mjs` compares the filament and print-time estimate with
+    the OrcaSlicer reference values (`--fit` refits the speed constants).
 
 ## Status
 
