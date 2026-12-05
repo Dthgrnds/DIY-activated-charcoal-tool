@@ -32,9 +32,11 @@ const REF = [
   ["round", "fanHolder", 0.4, 12, 33.12, "0h 58m 29s"], ["round", "fanHolder", 0.8, 12, 43.71, "0h 56m 4s"],
   ["round", "innerLid", 0.4, 12, 70.12, "1h 52m 25s"], ["round", "innerLid", 0.8, 12, 115.35, "2h 23m 7s"],
 ];
+// the settings the reference parts were sliced with (before the 0.1 s / thin-bed defaults)
+const OLD = { ebct: 0.2, bedDepth: 30 };
 const DESIGNS = {
-  i90: { ...C.DEFAULTS, innerDiameter: 90 }, i120: { ...C.DEFAULTS, innerDiameter: 120 }, i150: { ...C.DEFAULTS, innerDiameter: 150 },
-  mesh: { ...C.DEFAULTS, wall: "mesh" }, round: { ...C.DEFAULTS, fanShape: "round", fanSize: 100, qMax: 187, pMax: 250 },
+  i90: { ...C.DEFAULTS, ...OLD, innerDiameter: 90 }, i120: { ...C.DEFAULTS, ...OLD, innerDiameter: 120 }, i150: { ...C.DEFAULTS, ...OLD, innerDiameter: 150 },
+  mesh: { ...C.DEFAULTS, ...OLD, wall: "mesh" }, round: { ...C.DEFAULTS, ...OLD, bedDepth: 50, innerDiameter: 100, fanShape: "round", fanSize: 100, qMax: 187, pMax: 250 },
 };
 const built = {};
 for (const [k, p] of Object.entries(DESIGNS)) { const d = C.design(p); built[k] = { p, d, parts: buildParts(wasm, WT, p, d) }; }
